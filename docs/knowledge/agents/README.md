@@ -450,6 +450,41 @@ What changed for unattended and cloud sessions in Claude Code v2.1.326 to v2.1.3
 - **`/code-review`** reports only bugs and CLAUDE.md violations on most models; `/simplify` does
   the reuse and simplification cleanups (v2.1.328).
 
+What changed for unattended and cloud sessions in Claude Code v2.1.331 and v2.1.332 (2026-11-23
+and 11-25) ([changelog](https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md)):
+
+- **Skills from MCP servers (beta).** An MCP server can ship skills; they show as `server:skill`
+  in the `/` menu, and other skills keep their names (v2.1.332). This is the MCP Skills extension
+  (`io.modelcontextprotocol/skills`), now marked supported for Claude (web) and Claude Code in the
+  MCP client matrix; the matrix commit says Claude Code needs v2.1.331 or later, while the
+  changelog lists it under v2.1.332 ([#3588](https://github.com/modelcontextprotocol/modelcontextprotocol/commit/3c8eb0c4e70b0b3af6471fc0cf3419c7098fdf39)).
+  Claude Desktop is left unmarked.
+- **Hooks:** a new `PreSkillShellCommand` event can refuse a skill or command's inline shell
+  commands as it loads; v2.1.331 and older open a dialog at start when a settings file names it,
+  so pin the version before adding it to shared settings (v2.1.332). A `PermissionDenied` hook's
+  `retry: true` now tells Claude to make the refused call again only if you asked for that call
+  (v2.1.331).
+- **Models in headless runs.** `--model default` and a Default pick step down to an older model
+  when that one isn't available, instead of stopping with an error; in auto mode only to a model
+  auto mode accepts (v2.1.332). In the SDK and `claude -p`, mid-turn messages count as the user's
+  where feature flags aren't fetched (clouds, telemetry off), from Opus 4.8 on; mark relayed text
+  `isSynthetic: true` so it doesn't (v2.1.332).
+- **Plugins:** manifests take `optionalDependencies`, plugins that install with the one listing
+  them and can be disabled or removed on their own (v2.1.331). On or after 2026-11-30, plugin
+  marketplaces in managed `extraKnownMarketplaces` auto-update by default; set
+  `"autoUpdate": false` on an entry to opt out (announced in v2.1.331). `computer-use` is now a
+  reserved skill name on Macs with computer use on (v2.1.332).
+- **Behind proxies:** `CLAUDE_CODE_DISABLE_RESPONSE_COMPRESSION` asks for uncompressed responses
+  when a proxy cuts compressed ones off (not yet advised for self-hosted runners or Remote
+  Control), and `claude doctor` reports whether the API can be reached (v2.1.331). A cut or
+  damaged compressed response now ends the turn in plain words, and long conversations behind a
+  gateway with a request size limit recover from 413s (v2.1.332).
+- **Tokens and telemetry:** a self-hosted runner's `CLAUDE_CODE_OAUTH_TOKEN` can start `oat02-`
+  as well as `oat01-`; update proxy rules and log scrubbers that match only `oat01-` (v2.1.332).
+  `claude_code.llm_request` spans carry `gen_ai.usage.*` (input tokens include cache tokens)
+  (v2.1.331), and desktop Code tab sessions report OpenTelemetry `service.name`
+  `claude-code-desktop` (v2.1.332).
+
 **Check merge state before pushing more to a PR.** Three times in one day a PR merged a moment
 before the next push, and the new commit was stranded on a merged branch and needed its own PR.
 Related traps:
@@ -525,6 +560,14 @@ In late November 2026:
   resumes after a disconnect, and `truncated: true` says events were skipped. Payloads are
   untrusted data, like tool results. It needs protocol revision 2026-07-28 or later, and the
   Triggers & Events Working Group owns it.
+- **Release cycle** ([release cycle page](https://modelcontextprotocol.io/community/release-cycle),
+  SEP-3398, [commit](https://github.com/modelcontextprotocol/modelcontextprotocol/commit/024d5255eb4466ba4fab21e044b5ba84d6a79327),
+  2026-11-26): spec releases come every six months, generally on the last Tuesday of March and
+  September, each from an eight-month cycle that overlaps the next by two months. Before release:
+  soft freeze at 2.5 months (scope fixed, included SEPs Final and merged), Tier 1 SDK betas at
+  1.5 months, hard freeze at 1 month (critical fixes only, by Core Maintainer vote). The first
+  release under it is 2027-03-30. So a client can plan on SDK betas about six weeks before each
+  spec version.
 
 ## Outside review from another company's model
 
