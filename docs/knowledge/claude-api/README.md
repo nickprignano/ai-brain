@@ -160,6 +160,13 @@ upgrading `anthropic` to 2.0.0 moves every call to `2026-10-21`; a direct caller
   (2.9.0). 2.11.0 adds Claude Code managed settings to the Admin API. On Bedrock, a user profile ID
   now goes in the request body, so it applies; a model there without user-profile support now
   returns a 400 for it (2.12.0).
+- **Python SDK 2.13.0 and 2.14.0 (2026-11-23 and 11-24):** Claude Opus 4.5 is marked deprecated,
+  end of life 2027-01-22, and the client stops warning on models already retired (2.13.0).
+  `DefaultHttpxClient` now honors `proxy=` and `trust_env=False`: before, `HTTP_PROXY`,
+  `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` won over them. With `proxy=` set, a host in
+  `NO_PROXY` now goes through the proxy; pass `mounts={"all://that.host": None}` to keep it off
+  (2.14.0). Message Batches creation errors carry an error code, and the Admin API beta gains
+  External Storage with webhook events for its failures (2.13.0).
 
 ## Claude on Microsoft Foundry
 
