@@ -167,6 +167,15 @@ upgrading `anthropic` to 2.0.0 moves every call to `2026-10-21`; a direct caller
   `NO_PROXY` now goes through the proxy; pass `mounts={"all://that.host": None}` to keep it off
   (2.14.0). Message Batches creation errors carry an error code, and the Admin API beta gains
   External Storage with webhook events for its failures (2.13.0).
+- **Python SDK 2.15.0 to 2.17.0 (2026-11-30 to 12-03):** a connection that drops mid-stream, or
+  while a JSONL response such as Message Batches results is read, now raises
+  `anthropic.APIConnectionError` (or `APITimeoutError`) with the HTTP library's error as
+  `__cause__`, not that library's own error; code catching `httpx2` errors there should catch
+  `anthropic.APIConnectionError`, and the request is not sent again (2.17.0). Middleware now sees
+  the client's default headers and credentials in `APIRequest.headers`, lowercase (2.17.0).
+  Claude Managed Agents work on Amazon Bedrock, and the session tool runner gains
+  `max_concurrent_calls` (2.16.0). Retired Claude Sonnet 4.5 models are removed, and credentials
+  refresh after a 401 even when a hook changed the `Authorization` header (2.15.0).
 
 ## Claude on Microsoft Foundry
 

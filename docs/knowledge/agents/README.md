@@ -485,6 +485,29 @@ and 11-25) ([changelog](https://github.com/anthropics/claude-code/blob/main/CHAN
   (v2.1.331), and desktop Code tab sessions report OpenTelemetry `service.name`
   `claude-code-desktop` (v2.1.332).
 
+What changed for unattended and cloud sessions in Claude Code v2.1.333 to v2.1.337 (2026-11-30 to
+12-04) ([changelog](https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md)):
+
+- **Skills and plugins in cloud sessions.** Cloud sessions now load the plugins and mods in a
+  repository's `.claude/skills`; a hook there that reaches out of its plugin's folder with `../`
+  fails and can block shell commands, so keep hook paths inside the plugin (v2.1.335). A running
+  skill can be sent to the background ("Run in background") in Desktop, cloud and Remote Control
+  sessions, except on third-party providers; `background: false` in a skill's frontmatter keeps
+  it in the conversation (v2.1.337).
+- **Hooks:** a new `Interrupt` event fires when a turn is interrupted and says whether a person,
+  another session or the system stopped it (v2.1.335). The MCP server details that hooks receive
+  carry `built_in`, which Claude Desktop sets on its own servers (v2.1.337). Managed `PostToolUse`
+  hooks whose rewrite a tool can't use now give Claude an error; return the tool's own output
+  shape to keep the rewrite (v2.1.334).
+- **Background shell commands:** `BASH_DEFAULT_BACKGROUND_TIMEOUT_MS` lengthens the default time
+  limit of background shell commands in Agent SDK and cloud sessions, leaving foreground timeouts
+  alone (v2.1.336).
+- **Auto-compact:** the per-model auto setting moves to near 400K tokens on most current 1M-context
+  models, `-p` and SDK runs included (rolling out; on now with third-party providers or telemetry
+  off); `/autocompact` and a new `/config` row show and change it (v2.1.334).
+- **MCP:** `claude mcp add --web` adds a remote MCP server as a claude.ai connector from the
+  terminal, on paid plans (v2.1.335).
+
 **Check merge state before pushing more to a PR.** Three times in one day a PR merged a moment
 before the next push, and the new commit was stranded on a merged branch and needed its own PR.
 Related traps:
@@ -568,6 +591,15 @@ In late November 2026:
   1.5 months, hard freeze at 1 month (critical fixes only, by Core Maintainer vote). The first
   release under it is 2027-03-30. So a client can plan on SDK betas about six weeks before each
   spec version.
+
+- **Opaque tokens in the authorization tutorial**
+  ([commit](https://github.com/modelcontextprotocol/modelcontextprotocol/commit/e1effa02221f6406a7ae04940df16801c9e16351),
+  2026-12-03): the tutorial's examples assume signed JWT access tokens. For opaque tokens, use the
+  authorization server's SDK or token introspection (RFC 7662, listed as `introspection_endpoint`
+  in its metadata); the MCP server needs its own credentials there, or valid tokens may come back
+  inactive. Reject a token unless `active` is true, `aud` holds the expected audience and `exp` is
+  in the future. Don't reject for a missing scope: pass `scope` to the SDK, which answers with a
+  `403` challenge so the client can ask for it.
 
 ## Outside review from another company's model
 
