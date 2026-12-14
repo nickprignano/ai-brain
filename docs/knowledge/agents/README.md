@@ -485,6 +485,65 @@ and 11-25) ([changelog](https://github.com/anthropics/claude-code/blob/main/CHAN
   (v2.1.331), and desktop Code tab sessions report OpenTelemetry `service.name`
   `claude-code-desktop` (v2.1.332).
 
+What changed for unattended and cloud sessions in Claude Code v2.1.333 to v2.1.337 (2026-11-30 to
+12-04) ([changelog](https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md)):
+
+- **Skills and plugins in cloud sessions.** Cloud sessions now load the plugins and mods in a
+  repository's `.claude/skills`; a hook there that reaches out of its plugin's folder with `../`
+  fails and can block shell commands, so keep hook paths inside the plugin (v2.1.335). A running
+  skill can be sent to the background ("Run in background") in Desktop, cloud and Remote Control
+  sessions, except on third-party providers; `background: false` in a skill's frontmatter keeps
+  it in the conversation (v2.1.337).
+- **Hooks:** a new `Interrupt` event fires when a turn is interrupted and says whether a person,
+  another session or the system stopped it (v2.1.335). The MCP server details that hooks receive
+  carry `built_in`, which Claude Desktop sets on its own servers (v2.1.337). Managed `PostToolUse`
+  hooks whose rewrite a tool can't use now give Claude an error; return the tool's own output
+  shape to keep the rewrite (v2.1.334).
+- **Background shell commands:** `BASH_DEFAULT_BACKGROUND_TIMEOUT_MS` lengthens the default time
+  limit of background shell commands in Agent SDK and cloud sessions, leaving foreground timeouts
+  alone (v2.1.336).
+- **Auto-compact:** the per-model auto setting moves to near 400K tokens on most current 1M-context
+  models, `-p` and SDK runs included (rolling out; on now with third-party providers or telemetry
+  off); `/autocompact` and a new `/config` row show and change it (v2.1.334).
+- **MCP:** `claude mcp add --web` adds a remote MCP server as a claude.ai connector from the
+  terminal, on paid plans (v2.1.335).
+
+What changed for unattended and cloud sessions in Claude Code v2.1.339 to v2.1.346 (2026-12-07 to
+12-11) ([changelog](https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md)):
+
+- **Auto mode trusts hooks less and checks more.** Approvals from hooks that belong to skills,
+  commands and agents are ignored; hooks in your settings and plugins can still approve (v2.1.345).
+  Sandboxed Bash is checked like any other command, so `sandbox.autoAllowBashIfSandboxed` no longer
+  approves it under auto mode (v2.1.345). Auto mode also checks Claude's edits to scripts that your
+  `PreToolUse` and `PermissionRequest` hooks run (v2.1.346). Its built-in safety check is ending
+  for sessions that reach Anthropic directly or through a gateway, replaced by a server-side check;
+  hooks that edit tool input get a warning about what will change (v2.1.339).
+- **Hooks** receive `model` and `context_window.context_window_size` in tool, permission and Stop
+  events (v2.1.345).
+- **Headless runs fail louder.** `claude -p` with text or JSON output exits 1, not 0, when a skill
+  or custom command can't build its prompt, such as when its shell command fails (v2.1.346). It
+  stops before continuing a session that belongs to another account or API key (rolling out);
+  `--allow-account-switch` or `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1` lets it go on (v2.1.341).
+  Accept edits mode asks before every `mv`, so headless, background and scheduled runs in that mode
+  need an allow rule such as `Bash(mv *)` (v2.1.340).
+- **MCP:** results of background MCP tools over 50,000 characters are saved to a file instead of
+  the context; a server can raise the limit with `anthropic/maxResultSizeChars` (v2.1.346).
+  `claude mcp get` shows secret header and environment values as `[REDACTED]`, so scripts that read
+  tokens from it break (v2.1.346). MCP sign-in may pick a different local port; pin it with
+  `--callback-port` if your provider accepts only one (v2.1.341).
+- **Skills and plugins:** a skill, command or agent whose frontmatter is over 64 KB doesn't load,
+  and `/status` names the file (v2.1.340). Open sessions load newly installed plugins on their own,
+  without `/reload-plugins` (v2.1.339).
+- **Sandbox:** sandboxed commands no longer read saved SSH, cloud and similar logins by default;
+  allow one with `sandbox.filesystem.allowRead`, or all with `sandbox.credentials.preset: "none"`
+  (v2.1.341). Claude Code's own program is read-only inside the sandbox, so a project that installs
+  Claude Code or the Agent SDK must run `npm ci` outside it (v2.1.346).
+- **Plan mode and workflows:** Claude decides whether to use the Explore and Plan agents, and
+  suggests plan mode only when the approach is unclear (v2.1.345). After Claude asks you a
+  question, the other actions it planned in that reply don't run (v2.1.345). A failed or stopped
+  workflow can be resumed with `p` in `/workflows`, without re-running agents that had finished
+  (v2.1.345).
+
 **Check merge state before pushing more to a PR.** Three times in one day a PR merged a moment
 before the next push, and the new commit was stranded on a merged branch and needed its own PR.
 Related traps:
@@ -568,6 +627,15 @@ In late November 2026:
   1.5 months, hard freeze at 1 month (critical fixes only, by Core Maintainer vote). The first
   release under it is 2027-03-30. So a client can plan on SDK betas about six weeks before each
   spec version.
+
+- **Opaque tokens in the authorization tutorial**
+  ([commit](https://github.com/modelcontextprotocol/modelcontextprotocol/commit/e1effa02221f6406a7ae04940df16801c9e16351),
+  2026-12-03): the tutorial's examples assume signed JWT access tokens. For opaque tokens, use the
+  authorization server's SDK or token introspection (RFC 7662, listed as `introspection_endpoint`
+  in its metadata); the MCP server needs its own credentials there, or valid tokens may come back
+  inactive. Reject a token unless `active` is true, `aud` holds the expected audience and `exp` is
+  in the future. Don't reject for a missing scope: pass `scope` to the SDK, which answers with a
+  `403` challenge so the client can ask for it.
 
 ## Outside review from another company's model
 

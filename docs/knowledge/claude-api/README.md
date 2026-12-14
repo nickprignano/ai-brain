@@ -167,6 +167,25 @@ upgrading `anthropic` to 2.0.0 moves every call to `2026-10-21`; a direct caller
   `NO_PROXY` now goes through the proxy; pass `mounts={"all://that.host": None}` to keep it off
   (2.14.0). Message Batches creation errors carry an error code, and the Admin API beta gains
   External Storage with webhook events for its failures (2.13.0).
+- **Python SDK 2.15.0 to 2.17.0 (2026-11-30 to 12-03):** a connection that drops mid-stream, or
+  while a JSONL response such as Message Batches results is read, now raises
+  `anthropic.APIConnectionError` (or `APITimeoutError`) with the HTTP library's error as
+  `__cause__`, not that library's own error; code catching `httpx2` errors there should catch
+  `anthropic.APIConnectionError`, and the request is not sent again (2.17.0). Middleware now sees
+  the client's default headers and credentials in `APIRequest.headers`, lowercase (2.17.0).
+  Claude Managed Agents work on Amazon Bedrock, and the session tool runner gains
+  `max_concurrent_calls` (2.16.0). Retired Claude Sonnet 4.5 models are removed, and credentials
+  refresh after a 401 even when a hook changed the `Authorization` header (2.15.0).
+- **Python SDK 2.18.0 to 2.20.0 (2026-12-07 to 12-10):** async tools arrive: tool results carry a
+  `status`, there is a `wait_20261101` tool and `capabilities.async_tools`, and Managed Agents
+  gains `async_tools` on sessions and deployments and `permission_policy` on custom tools
+  (2.19.0). A stream that sends nothing for 5 minutes now raises `anthropic.APITimeoutError`
+  (was 10), unless you set your own `timeout` (2.19.0). Bedrock, Mantle and AWS clients sign each
+  request with one snapshot of temporary AWS credentials; before, short-lived assumed-role
+  credentials could fail every request with a 403 (2.19.0). A `cryptanalysis` refusal category is
+  added (2.19.0). Printing a model shows `REDACTED` for properties the API marks sensitive, and
+  debug logs hide auth headers (2.18.0). Usage and cost reports can filter and group by Project,
+  and can start at most 456 days back (2.20.0).
 
 ## Claude on Microsoft Foundry
 
