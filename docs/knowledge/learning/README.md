@@ -32,3 +32,14 @@ In November 2026 (from the 2026-11-09 digest):
   v2.1.319 adds `/claude-api latency-optimize`, which does the same against your own code and eval.
 - The cookbooks now use Haiku 5.5 and the 2.0 SDK
   ([commit](https://github.com/anthropics/claude-cookbooks/commit/785d7a06457b3413727f386b9c470083feb23c49)).
+
+In December 2026 (from the 2026-12-14 digest):
+
+- **PR review crew** for the Agent SDK and Managed Agents
+  ([commit](https://github.com/anthropics/claude-cookbooks/commit/5484c267fba9131143ec5490643ad424faba18b4)):
+  one agent finds bugs by running the same input on the code before and after the pull request, a
+  fresh session proves each with a failing test, and a patcher fixes each proven bug. Code, not an
+  agent, decides every proof and fix: a fix stands only if its test passes, no other test breaks
+  and no protected file changed. A `PreToolUse` hook refuses reads outside the session's folders
+  and edits to tests, and every command runs in a jail with no network and no API key. Compare
+  with the red-team patterns on the [agents page](../agents/README.md#swarms-and-multi-agent-patterns).

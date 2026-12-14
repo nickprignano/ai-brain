@@ -176,6 +176,16 @@ upgrading `anthropic` to 2.0.0 moves every call to `2026-10-21`; a direct caller
   Claude Managed Agents work on Amazon Bedrock, and the session tool runner gains
   `max_concurrent_calls` (2.16.0). Retired Claude Sonnet 4.5 models are removed, and credentials
   refresh after a 401 even when a hook changed the `Authorization` header (2.15.0).
+- **Python SDK 2.18.0 to 2.20.0 (2026-12-07 to 12-10):** async tools arrive: tool results carry a
+  `status`, there is a `wait_20261101` tool and `capabilities.async_tools`, and Managed Agents
+  gains `async_tools` on sessions and deployments and `permission_policy` on custom tools
+  (2.19.0). A stream that sends nothing for 5 minutes now raises `anthropic.APITimeoutError`
+  (was 10), unless you set your own `timeout` (2.19.0). Bedrock, Mantle and AWS clients sign each
+  request with one snapshot of temporary AWS credentials; before, short-lived assumed-role
+  credentials could fail every request with a 403 (2.19.0). A `cryptanalysis` refusal category is
+  added (2.19.0). Printing a model shows `REDACTED` for properties the API marks sensitive, and
+  debug logs hide auth headers (2.18.0). Usage and cost reports can filter and group by Project,
+  and can start at most 456 days back (2.20.0).
 
 ## Claude on Microsoft Foundry
 
