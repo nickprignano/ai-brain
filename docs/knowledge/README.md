@@ -24,6 +24,7 @@ belongs to instead of starting a new file.
 | [anthropic/upstream-contributions.md](anthropic/upstream-contributions.md) | Gaps, API asks and doc fixes we could raise with Anthropic, with evidence | verified |
 | [claude-api/](claude-api/README.md) | Models and model choice, prompt caching, rate limits, spend and keys per app, refusals and fallbacks | verified |
 | [agents/](agents/README.md) | Claude Code, cloud sessions, MCP servers, skills, sub-agents and guardrails for agents that act | verified |
+| [agents/enterprise-agent-mental-model.md](agents/enterprise-agent-mental-model.md) | How to design and evaluate AI agents in enterprise environments: identity, tool boundaries, blast-radius autonomy, observability, deterministic scaffolding, runtime isolation and governance | verified |
 | [prompting/](prompting/README.md) | System prompts, audience-specific prompts and structured output that held up in real apps | verified |
 | [prompting/library/](prompting/library/README.md) | Reusable, generalized prompts for the work and research we do: paste one, fill its placeholders, run it | verified |
 | [evals/](evals/README.md) | Testing features built on LLMs: unit tests for guardrails, LLM-as-judge and regression checks | plan |
