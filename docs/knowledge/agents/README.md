@@ -3,7 +3,7 @@ title: "Agents and Claude Code"
 summary: "Claude Code, cloud sessions, MCP servers, skills, sub-agents and guardrails for agents that act"
 topic: agents
 status: verified
-last_reviewed: 2026-11-16
+last_reviewed: 2026-12-17
 sources:
   - https://code.claude.com/docs/en/costs
   - https://code.claude.com/docs/en/memory
@@ -53,7 +53,9 @@ sources:
 # Agents and Claude Code
 
 How we run agents: Claude Code locally and in cloud sessions, MCP servers and integrations, skills,
-sub-agents, and the guardrails that keep an agent that can act from doing harm.
+sub-agents, and the guardrails that keep an agent that can act from doing harm. For the foundational
+architecture and security boundaries across enterprise agents, see
+[Mental model and concept map for enterprise AI agents](enterprise-agent-mental-model.md).
 
 ## Working inside Claude: model, effort, context and fresh sessions
 
