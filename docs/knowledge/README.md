@@ -29,7 +29,7 @@ belongs to instead of starting a new file.
 | [prompting/library/](prompting/library/README.md) | Reusable, generalized prompts for the work and research we do: paste one, fill its placeholders, run it | verified |
 | [evals/](evals/README.md) | Testing features built on LLMs: unit tests for guardrails, LLM-as-judge and regression checks | plan |
 | [privacy-and-safety/](privacy-and-safety/README.md) | Keys and secrets, prompt injection, local-only designs, building AI features for kids, teen games (gambling, brain-training claims), and AI safety tools | verified |
-| [privacy-and-safety/ai-gateway-walkthrough.md](privacy-and-safety/ai-gateway-walkthrough.md) | Run a toy AI gateway on your own machine (mitmproxy, LiteLLM) to see steering, TLS inspection, recognition, redaction and logging, and where it falls short | partial |
+| [privacy-and-safety/ai-gateway-walkthrough.md](privacy-and-safety/ai-gateway-walkthrough.md) | Build a toy AI gateway (mitmproxy, LiteLLM) to see TLS inspection, recognition, redaction and logging; its limits; and the Dec 2026 market | partial |
 | [platforms/](platforms/README.md) | Hosting AI apps: Workers (Access, key-holding deploys), Alexa skills, game rooms, installable web apps, app-wrapper sign-in, GitHub API, media GPUs and costs, ambient sound, posting to X | verified |
 | [learning/](learning/README.md) | Courses, docs, cookbooks and people worth following to learn how to build with AI | verified |
 | [troubleshooting/](troubleshooting/README.md) | Errors hit with the Claude API, SDKs, agents and AI tooling: symptom, cause, fix and source | verified |

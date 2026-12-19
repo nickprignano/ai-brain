@@ -1,6 +1,6 @@
 ---
 title: "How an AI gateway works: a hands-on walkthrough"
-summary: "Run a toy AI gateway on your own machine (mitmproxy, LiteLLM) to see steering, TLS inspection, recognition, redaction and logging, and where it falls short"
+summary: "Build a toy AI gateway (mitmproxy, LiteLLM) to see TLS inspection, recognition, redaction and logging; its limits; and the Dec 2026 market"
 topic: privacy-and-safety
 status: partial
 last_reviewed: 2026-12-19
@@ -282,6 +282,29 @@ has to be installed and kept installed, can be disabled on unmanaged devices, an
 browsers and apps it supports. Most real deployments combine both: network for coverage of known
 services, endpoint for context and for traffic the network can't read. For agents, the cleanest
 control is the cooperative kind: the agent can only reach a router that holds the keys.
+
+## The market, as of December 2026
+
+No one leads yet. Gartner splits "securing AI" into AI usage control (managing staff use of
+outside AI tools), AI gateways, AI application security and AI governance, names no leader in any
+of them, and expects "increased consolidation and acquisitions"
+([forecast, 2026-08-26](https://www.gartner.com/en/newsroom/press-releases/2026-08-26-gartner-forecasts-the-market-for-securing-ai-will-reach-almost-5-billion-in-2027)).
+It has a peer-review category for AI usage control with 39 vendors listed, not a ranking
+([category](https://www.gartner.com/reviews/market/ai-usage-control)).
+
+- **Network-level:** the secure web gateway and SASE vendors already decrypt traffic on managed
+  devices, so AI detection, DLP and blocking are a feature for them (Palo Alto's Prisma, Zscaler,
+  Netskope, Cisco, Cloudflare). Gartner expects major vendors to keep their lead in gateways.
+- **Buying the startups** ([list of deals](https://datapace.ai/blog/alice-activefence-agent-security-consolidation)):
+  Palo Alto bought Protect AI (2025, $634.5M) and the Portkey LLM gateway (closed 2026-05-29);
+  SentinelOne bought Prompt Security; Check Point bought Lakera; Snyk bought Invariant Labs.
+- **Still independent:** many AI usage control startups (Harmonic, Lasso, WitnessAI and others),
+  often the browser-extension or endpoint route.
+- **Developer-side gateways:** LiteLLM (open source) and Cloudflare AI Gateway (hosted) cover
+  apps you own without an enterprise product.
+
+Which vendor is "ahead" is our read of the deals, not a published ranking; check again before
+relying on it.
 
 ## Clean up
 
