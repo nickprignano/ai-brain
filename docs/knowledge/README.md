@@ -30,6 +30,7 @@ belongs to instead of starting a new file.
 | [evals/](evals/README.md) | Testing features built on LLMs: unit tests for guardrails, LLM-as-judge and regression checks | plan |
 | [privacy-and-safety/](privacy-and-safety/README.md) | Keys and secrets, prompt injection, local-only designs, building AI features for kids, teen games (gambling, brain-training claims), and AI safety tools | verified |
 | [platforms/](platforms/README.md) | Hosting AI apps: Workers (Access, key-holding deploys), Alexa skills, game rooms, installable web apps, app-wrapper sign-in, GitHub API, media GPUs and costs, ambient sound, posting to X | verified |
+| [platforms/local-ai-hardware.md](platforms/local-ai-hardware.md) | What GPU, RAM and disk to buy for local LLM inference and fine-tuning on Windows, what runs on 8 GB today, and when renting beats buying (prices checked December 2026) | partial |
 | [learning/](learning/README.md) | Courses, docs, cookbooks and people worth following to learn how to build with AI | verified |
 | [troubleshooting/](troubleshooting/README.md) | Errors hit with the Claude API, SDKs, agents and AI tooling: symptom, cause, fix and source | verified |
 | [curation.md](curation.md) | How the KB stays current: the weekly digest, the prior-art check, the feedback loop, the freshness check and family alignment | verified |
