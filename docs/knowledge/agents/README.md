@@ -56,6 +56,8 @@ How we run agents: Claude Code locally and in cloud sessions, MCP servers and in
 sub-agents, and the guardrails that keep an agent that can act from doing harm. For the foundational
 architecture and security boundaries across enterprise agents, see
 [Mental model and concept map for enterprise AI agents](enterprise-agent-mental-model.md).
+For letting a machine checker (Lean, Dafny, Verus and lighter tools) decide whether agent-written
+code is right, see [Machine-checked code](machine-checked-code.md).
 
 ## Working inside Claude: model, effort, context and fresh sessions
 
