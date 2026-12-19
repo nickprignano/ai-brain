@@ -36,6 +36,9 @@ Keeping AI features safe and private: handling keys, prompt injection from untru
 designs where data never leaves the device, and extra care for apps children use. Keys, making a repo
 public and the security tools survey are written so far.
 
+To see how an AI gateway inspects, redacts and logs AI traffic, and where network inspection falls
+short, build the toy one in [How an AI gateway works: a hands-on walkthrough](ai-gateway-walkthrough.md).
+
 ## Keys and secrets
 
 The rule is [decision 0016](../decisions/0016-secrets-handling.md): one password manager holds the
