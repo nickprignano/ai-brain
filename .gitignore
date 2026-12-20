@@ -1,6 +1,8 @@
 __pycache__/
 *.pyc
-digest.md
-freshness.md
 gitleaks.json
 gitleaks.log
+leak_words.txt
+leak_words.meta.json
+.leak_words.lock
+*.leak_words.tmp

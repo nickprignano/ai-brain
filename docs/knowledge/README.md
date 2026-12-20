@@ -3,25 +3,23 @@ title: "Knowledge base"
 summary: "What this knowledge base is, how it's organised, and how to add to it safely"
 topic: overview
 status: verified
-last_reviewed: 2026-10-18
+last_reviewed: 2026-12-20
 ---
 
 # Knowledge base
 
-What we've learned building with the Claude API, agents and AI tooling: research findings,
-gotchas, fixes with versions, and the decisions behind them. It's written for people, tools and
-LLM agents alike, and it's the family's source of truth for these topics
-([decision 0004](decisions/0004-source-of-truth-for-claude-api-topics.md)).
+What we've learned building with AI APIs, agents and tooling: findings, gotchas, fixes with
+versions, and the decisions behind them. Everything here is plain Markdown so people, editors and
+AI agents (for example via [`tobi/qmd`](https://github.com/tobi/qmd) or Obsidian) can read and
+search it directly.
 
 This is a living document set. When something new is learned, add it to the topic page it
 belongs to instead of starting a new file.
 
 ## Index
 
-<!-- BEGIN GENERATED: kb-index (from front matter; run scripts/kb/build.py) -->
 | Page | What's in it | Status |
 |---|---|---|
-| [anthropic/upstream-contributions.md](anthropic/upstream-contributions.md) | Gaps, API asks and doc fixes we could raise with Anthropic, with evidence | verified |
 | [claude-api/](claude-api/README.md) | Models and model choice, prompt caching, rate limits, spend and keys per app, refusals and fallbacks | verified |
 | [agents/](agents/README.md) | Claude Code, cloud sessions, MCP servers, skills, sub-agents and guardrails for agents that act | verified |
 | [agents/enterprise-agent-mental-model.md](agents/enterprise-agent-mental-model.md) | Reference mental model, 11-layer concept map, computer-use differences, failure modes, and 10-question production readiness checklist for enterprise AI agents | partial |
@@ -32,81 +30,21 @@ belongs to instead of starting a new file.
 | [platforms/](platforms/README.md) | Hosting AI apps: Workers (Access, key-holding deploys), Alexa skills, game rooms, installable web apps, app-wrapper sign-in, GitHub API, media GPUs and costs, ambient sound, posting to X | verified |
 | [learning/](learning/README.md) | Courses, docs, cookbooks and people worth following to learn how to build with AI | verified |
 | [troubleshooting/](troubleshooting/README.md) | Errors hit with the Claude API, SDKs, agents and AI tooling: symptom, cause, fix and source | verified |
-| [curation.md](curation.md) | How the KB stays current: the weekly digest, the prior-art check, the feedback loop, the freshness check and family alignment | verified |
-| [experts.md](experts.md) | How we choose which people on the Claude API, agents and AI tooling the KB follows: the method, the scores and the list | verified |
 | [decisions/](decisions/README.md) | Decision records (MADR): what was decided and why |  |
-<!-- END GENERATED: kb-index -->
-
-## Related knowledge bases
-
-<!-- BEGIN GENERATED: family (from family.yaml; run scripts/kb/build.py) -->
-| Knowledge base | Role | Focus | Source of truth for |
-|---|---|---|---|
-| Private layer (repo not linked yet) | observer | The maintainer's private wisdom layer. It reads this KB and sends directives here as pull requests; its contents stay private | Directives to this KB; through docs/knowledge/directives.yaml |
-<!-- END GENERATED: family -->
-
-When a fact belongs to a sibling's topic, link to their page instead of copying it. When we learn
-something they need, open an issue or PR on their repo with the evidence. See
-[curation.md](curation.md#staying-aligned-with-the-family).
-
-## Before you build something
-
-Every change follows the [guardrails](../guardrails.md): no leaks, no secrets in chat, pull
-requests only, and license rules.
-
-Run the prior-art check first (`python3 scripts/kb/prior_art.py "<topic>"`, see
-[curation.md](curation.md#prior-art-check-kb-prior-art)). It searches this KB, the sibling KBs and
-GitHub, so you don't spend time on problems someone has already solved.
 
 ## How to add to it
 
-Two ways in, both reviewed before anything merges:
+Every change follows the [guardrails](../guardrails.md) and lands through a pull request:
 
-- **Without editing files:** open a **Knowledge base feedback** issue (what worked, broke, went
-  out of date or is missing), a **Known error** issue, or a **Suggest an expert to follow** issue.
-  When a maintainer labels it `kb-accepted`, a workflow turns it into a pull request. See
-  [curation.md](curation.md#feedback-loop-kb-feedback).
-- **With a pull request:**
-  - **A fact or gotcha:** add a bullet to the matching topic page. Say what happened, the fix,
-    and the versions it applies to. Mark anything you haven't confirmed as *unverified*.
-  - **A known error or an upstream ask:** add an entry to
-    [troubleshooting/known-errors.yaml](troubleshooting/known-errors.yaml) or
-    [anthropic/upstream.yaml](anthropic/upstream.yaml), not to the Markdown table.
-  - **A decision:** copy [decisions/template.md](decisions/template.md) to the next number. A
-    decision stays `proposed` until the maintainer says yes. If a decision is reversed, write a new
-    record and set the old one's status to `superseded by NNNN`. Refer to a sibling's decision as
-    `<project> 0012`, with a link.
-  - **A new topic:** only when it doesn't fit an existing page. Give it front matter like the
-    other pages; the index above picks it up.
-  - When you change or re-check a page, update `last_reviewed` in its front matter, and `status`
-    if it changed.
-  - Run `python3 scripts/kb/build.py` and `python3 scripts/kb/validate.py` before pushing (see
-    [Format](#format) for setup). CI runs both.
-
-## Format
-
-The KB uses open, common formats so people, tools and LLM agents can all read it. The format is
-shared by every KB in the family, and this KB follows family format version 1.
-
-- **Page front matter (YAML)** on every page: `title` (the same as the H1), `summary`, `topic`,
-  `status` (`verified`, `partial`, `unverified` or `plan`) and `last_reviewed`, validated against
-  [schema/page.schema.json](schema/page.schema.json).
-- **Decision records in [MADR 4](https://adr.github.io/madr/) format,** with `status`, `date` and
-  `decision-makers` in front matter ([schema/decision.schema.json](schema/decision.schema.json)).
-- **Structured YAML** for the [known errors](troubleshooting/known-errors.yaml),
-  [upstream asks](anthropic/upstream.yaml), [field reports](field-reports.yaml),
-  [experts](experts.yaml) and the [family](family.yaml), each with a JSON Schema in
-  [schema/](schema/page.schema.json). The Markdown tables are generated from them.
-- **[`llms.txt`](../../llms.txt)** at the repo root, the [llms.txt](https://llmstxt.org) index that
-  tells LLMs and agents what's here. It's generated too.
-
-Generated parts sit between `BEGIN GENERATED` / `END GENERATED` comments; edit the source, not
-the output. The scripts need Python 3.11+ with PyYAML and jsonschema:
-
-```bash
-pip install --user -r scripts/kb/requirements.txt
-python3 scripts/kb/build.py && python3 scripts/kb/validate.py
-```
+- **A fact or gotcha:** add a bullet to the matching topic page. Say what happened, the fix, and
+  the versions it applies to. Mark anything you haven't confirmed as *unverified*.
+- **A known error:** add a row to [troubleshooting/README.md](troubleshooting/README.md).
+- **A decision:** copy [decisions/template.md](decisions/template.md) to the next number. A
+  decision stays `proposed` until the maintainer says yes. If a decision is reversed, write a new
+  record and set the old one's status to `superseded by NNNN`.
+- **A new topic:** only when it doesn't fit an existing page. Add a link to the index above.
+- **Check before pushing:** run `python3 scripts/leak_check.py`. CI runs the leak check and
+  `gitleaks` on every PR.
 
 ## Keep it public-safe
 

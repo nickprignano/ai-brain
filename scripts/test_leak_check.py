@@ -1,0 +1,81 @@
+"""Unit tests for scripts/leak_check.py."""
+
+from __future__ import annotations
+
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import leak_check
+
+
+class LeakCheckTests(unittest.TestCase):
+    def test_parse_and_compile_denywords(self) -> None:
+        terms = leak_check.parse_terms(
+            [
+                "",
+                "# comment",
+                "<placeholder>",
+                "AcmeCorp",
+                "acmecorp",
+                "substr:internal-proj",
+                "substr:<ignore>",
+            ]
+        )
+        self.assertEqual(terms, ["AcmeCorp", "substr:internal-proj"])
+        compiled = leak_check.compile_terms(terms)
+
+        # Word boundary prevents matching inside a larger identifier.
+        self.assertEqual(leak_check.scan_text("myacmecorpname", compiled, check_home=False, check_net=False), [])
+        hits = leak_check.scan_text("working for AcmeCorp today", compiled, check_home=False, check_net=False)
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(hits[0], (1, "matches local denyword"))
+
+        # substr: matches inside larger identifiers.
+        hits = leak_check.scan_text("repo_internal-proj_v2", compiled, check_home=False, check_net=False)
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(hits[0], (1, "matches local denyword"))
+
+    def test_home_paths(self) -> None:
+        win_real = "C:\\" + "Users" + "\\alice\\docs"
+        posix_real = "/" + "home" + "/alice/project"
+        win_ok = "C:\\" + "Users" + "\\user\\docs"
+        posix_ok = "/" + "home" + "/<user>/project"
+        self.assertTrue(leak_check.find_home_paths(win_real))
+        self.assertTrue(leak_check.find_home_paths(posix_real))
+        self.assertFalse(leak_check.find_home_paths(win_ok))
+        self.assertFalse(leak_check.find_home_paths(posix_ok))
+
+    def test_emails(self) -> None:
+        real_email = "alice" + "@" + "corp.invalid"
+        ok_example = "alice" + "@" + "example.com"
+        ok_contoso = "alice" + "@" + "contoso.com"
+        ok_noreply = "123+alice" + "@" + "users.noreply.github.com"
+        self.assertTrue(leak_check.find_emails(real_email))
+        self.assertFalse(leak_check.find_emails(ok_example))
+        self.assertFalse(leak_check.find_emails(ok_contoso))
+        self.assertFalse(leak_check.find_emails(ok_noreply))
+
+    def test_public_ipv4s(self) -> None:
+        pub = "8." + "8." + "8." + "8"
+        priv = "10." + "0." + "0." + "5"
+        doc1 = "192." + "0." + "2." + "10"
+        doc2 = "198." + "51." + "100." + "1"
+        doc3 = "203." + "0." + "113." + "42"
+        self.assertEqual(leak_check.find_public_ipv4s(f"host {pub}"), [pub])
+        self.assertEqual(leak_check.find_public_ipv4s(f"host {priv} {doc1} {doc2} {doc3}"), [])
+
+    def test_skips_leak_words_file(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "leak_words.txt").write_text("SecretWord\n", encoding="utf-8")
+            (root / "note.md").write_text("contains SecretWord here\n", encoding="utf-8")
+            compiled = leak_check.compile_terms(leak_check.load_words(root / "leak_words.txt"))
+            findings = leak_check.scan_paths(root, compiled)
+            self.assertEqual(findings, [("note.md", 1, "matches local denyword")])
+
+
+if __name__ == "__main__":
+    unittest.main()
