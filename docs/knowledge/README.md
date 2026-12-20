@@ -23,11 +23,14 @@ belongs to instead of starting a new file.
 | [claude-api/](claude-api/README.md) | Models and model choice, prompt caching, rate limits, spend and keys per app, refusals and fallbacks | verified |
 | [agents/](agents/README.md) | Claude Code, cloud sessions, MCP servers, skills, sub-agents and guardrails for agents that act | verified |
 | [agents/enterprise-agent-mental-model.md](agents/enterprise-agent-mental-model.md) | Reference mental model, 11-layer concept map, computer-use differences, failure modes, and 10-question production readiness checklist for enterprise AI agents | partial |
+| [agents/machine-checked-code.md](agents/machine-checked-code.md) | Proof assistants and verification-aware languages (Lean, Rocq, Dafny, Verus, F*), lighter checkers, how a checker makes AI output trustworthy, and Lean for science | partial |
 | [prompting/](prompting/README.md) | System prompts, audience-specific prompts and structured output that held up in real apps | verified |
 | [prompting/library/](prompting/library/README.md) | Reusable, generalized prompts for the work and research we do: paste one, fill its placeholders, run it | verified |
 | [evals/](evals/README.md) | Testing features built on LLMs: unit tests for guardrails, LLM-as-judge and regression checks | plan |
 | [privacy-and-safety/](privacy-and-safety/README.md) | Keys and secrets, prompt injection, local-only designs, building AI features for kids, teen games (gambling, brain-training claims), and AI safety tools | verified |
+| [privacy-and-safety/ai-gateway-walkthrough.md](privacy-and-safety/ai-gateway-walkthrough.md) | Build a toy AI gateway (mitmproxy, LiteLLM) to see TLS inspection, recognition, redaction and logging; its limits; and the Dec 2026 market | partial |
 | [platforms/](platforms/README.md) | Hosting AI apps: Workers (Access, key-holding deploys), Alexa skills, game rooms, installable web apps, app-wrapper sign-in, GitHub API, media GPUs and costs, ambient sound, posting to X | verified |
+| [platforms/local-ai-hardware.md](platforms/local-ai-hardware.md) | What GPU, RAM and disk to buy for local LLM inference and fine-tuning on Windows, what runs on 8 GB today, and when renting beats buying (prices checked December 2026) | partial |
 | [learning/](learning/README.md) | Courses, docs, cookbooks and people worth following to learn how to build with AI | verified |
 | [troubleshooting/](troubleshooting/README.md) | Errors hit with the Claude API, SDKs, agents and AI tooling: symptom, cause, fix and source | verified |
 | [decisions/](decisions/README.md) | Decision records (MADR): what was decided and why |  |
