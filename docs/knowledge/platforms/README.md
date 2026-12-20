@@ -391,6 +391,9 @@ passes with a second model):
 
 ## Running open image, video and audio models on your own PC
 
+For language models and a GPU buying guide, see
+[Hardware for AI research on your own PC](local-ai-hardware.md).
+
 Checked 2026-10-20 for a Windows PC (ComfyUI, NVIDIA):
 
 - **VRAM decides what loads; system RAM is the overflow.** 16 GB runs every image and audio model and

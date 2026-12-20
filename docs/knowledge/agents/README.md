@@ -3,7 +3,7 @@ title: "Agents and Claude Code"
 summary: "Claude Code, cloud sessions, MCP servers, skills, sub-agents and guardrails for agents that act"
 topic: agents
 status: verified
-last_reviewed: 2026-12-17
+last_reviewed: 2026-12-19
 sources:
   - https://code.claude.com/docs/en/costs
   - https://code.claude.com/docs/en/memory
@@ -48,6 +48,8 @@ sources:
   - https://github.com/microsoft/vscode-remote-release/issues/4426
   - https://github.com/microsoft/vscode-remote-release/issues/9897
   - https://code.visualstudio.com/docs/devcontainers/containers
+  - https://github.com/NVIDIA/NOCA
+  - https://research.nvidia.com/ai-security/five-controls-help-keep-computer-use-agents-within-scope
 ---
 
 # Agents and Claude Code
@@ -56,6 +58,8 @@ How we run agents: Claude Code locally and in cloud sessions, MCP servers and in
 sub-agents, and the guardrails that keep an agent that can act from doing harm. For the foundational
 architecture and security boundaries across enterprise agents, see
 [Mental model and concept map for enterprise AI agents](enterprise-agent-mental-model.md).
+For letting a machine checker (Lean, Dafny, Verus and lighter tools) decide whether agent-written
+code is right, see [Machine-checked code](machine-checked-code.md).
 
 ## Working inside Claude: model, effort, context and fresh sessions
 
@@ -640,6 +644,56 @@ What it rests on (checked 2026-10-22):
   4.44.3 also exposed the engine API to every container (CVE-2025-9074).
 - **Converting a private repo leaks its history.** Deleting notes leaves them in git history, which
   any agent with a repo token can read, so setup refuses a repo whose history ever held a note.
+
+## Controls for computer-use agents (NVIDIA's NOCA)
+
+NVIDIA's [NOCA](https://github.com/NVIDIA/NOCA) (Open Computer Agent, Apache-2.0, published
+2026-12-18, marked experimental) is a research toolkit for running agents that drive a desktop,
+browser and terminal on a separate target machine. It is the closest public match so far to the
+question behind our sandbox and secrets rules: what stops an agent that can act, when instructions
+alone don't. Read on 2026-12-19 from the repo's docs and NVIDIA's
+[five-controls post](https://research.nvidia.com/ai-security/five-controls-help-keep-computer-use-agents-within-scope);
+we haven't run it.
+
+**How it's built.** A Go CLI provisions the target (a Multipass VM cloned from a base image with
+fresh credentials, or an existing machine over SSH) and starts HTTPS controller services on it. The
+agent is a Python package on Pydantic AI, shipped as a Cosign-signed image and run inside an
+[NVIDIA OpenShell](https://github.com/NVIDIA/OpenShell) sandbox, separate from the target. A
+planner proposes steps, executors act through computer, browser, terminal and MCP tools, and an
+assessor with no tools judges the recorded evidence. Models are any OpenAI-compatible endpoint,
+reached only through a loopback router on the host. On Windows the CLI runs in WSL2 against a
+separate Ubuntu desktop over SSH.
+
+**The five controls, and where we already have the same idea:**
+
+- **Separation of authority.** The sandbox's network policy allows only the router and its own
+  target's ports; the router holds the provider keys and adds them per request, so the agent never
+  sees one. This is [decision 0016](../decisions/0016-secrets-handling.md)'s "names, not values"
+  and our pattern of keeping model keys in a Worker secret that the app calls, done locally. It
+  also backs [decision 0021](../decisions/0021-sandbox-for-outside-agents.md)'s point that
+  instructions don't stop a token: NOCA's boundary is a policy the agent can't edit.
+- **Exact-call approvals.** Anything that could change the target waits for a person, and an
+  approval covers only the exact call and arguments shown; a pre-approval for the whole task is
+  dropped after a crash or a target change. Same rule as [what counts as the owner's yes](#what-counts-as-the-owners-yes):
+  approving the work isn't approving everything inside it.
+- **Observation-bound actions.** An approved action runs only if the screen still matches what the
+  agent or approver saw.
+- **Reconciliation instead of replay.** After an interruption, an action that may have run is
+  checked against a fresh look rather than retried, so it doesn't happen twice.
+- **Evidence-gated completion.** A task counts as done only when each requirement cites an
+  observation recorded during the run, which is the "name the check, see it pass" rule in every
+  repo's `AGENTS.md`, enforced by a separate assessor.
+
+**Also worth copying:** the optional NeMo Guardrails input check fails closed (a stopped check
+service blocks inference until someone turns checks off on purpose), like the spend caps in our app
+specs; and saved credentials live in the operating system's store, referenced by an opaque ID, with
+no plaintext fallback.
+
+**Limits as documented:** the guardrail checks user text only, not model output, tool arguments,
+tool results or images; brokering MCP credentials from host to sandbox is not implemented;
+`--approve-tools` pre-approves a whole task. It is a research harness for desktop tasks, not a way
+to run coding agents on repos, so it doesn't replace the sandbox repo above; its controls are the
+checklist to hold any computer-use setup to, including Claude's own.
 
 ## What counts as the owner's yes
 
