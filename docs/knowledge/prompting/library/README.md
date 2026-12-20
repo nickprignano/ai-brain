@@ -20,7 +20,6 @@ only as a close earlier version, or not yet. `status` keeps its usual meaning: t
 
 ## Prompts
 
-<!-- BEGIN GENERATED: folder-index (from front matter; run scripts/kb/build.py) -->
 | Page | What's in it | Status |
 |---|---|---|
 | [Prompt: Add an AGENTS.md to a repo](add-agents-md.md) | Has Claude give a repo an AGENTS.md with its guardrails and the four change rules, and make CLAUDE.md import it (decision 0020) | verified |
@@ -45,10 +44,6 @@ only as a close earlier version, or not yet. `status` keeps its usual meaning: t
 | [Prompt: Set up a brand profile in a repo](set-up-brand-profile.md) | Has a project write brand/profile.json from the brand files its repo already has, with a test that keeps it equal to the stylesheet | verified |
 | [Prompt: Thread closeout](thread-closeout.md) | The closeout a thread runs before its final reply: lessons to the project KB, and to shared or private layers only after the owner's yes | verified |
 | [Prompt: Work the handoffs](work-the-handoffs.md) | Has a receiving project check its repos' handoff issues and pick up the live ones, following decision 0012's pickup rules | verified |
-<!-- END GENERATED: folder-index -->
-
-Elsewhere in this repo: [Adding a KB to this family](../../../2ndbrain/new-family-kb.md) has the
-prompt that sets up a new family KB. It stays there, next to the steps it belongs to.
 
 ## Using a prompt
 
@@ -77,6 +72,6 @@ pull request as the work, or the next one:
 4. Check it against the [guardrails](../../../guardrails.md): no employer, customer or
    private-project names, no account IDs, domains or emails, no secrets, and nothing from a
    private app, a real user or a private layer.
-5. Run `build.py` so the table above picks it up, then `validate.py`.
+5. Add a row to the table above and run `python3 scripts/leak_check.py`.
 
 If a prompt already here covers the job, improve that page instead of adding a near copy.
