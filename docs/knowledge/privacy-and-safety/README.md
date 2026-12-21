@@ -262,7 +262,7 @@ Learned specifying a puzzle game the owner asked to "help improve cognitive func
   Sentinel data lake and Defender licences. Data lake tool calls bill per query, and Entity Analyzer
   uses Security Copilot units. Security Reader can call tools; creating them needs Security Operator
   or Admin ([custom tools](https://learn.microsoft.com/en-us/azure/sentinel/datalake/sentinel-mcp-create-custom-tool)).
-  Platform-specific use belongs in the sibling KB for that platform ([family.yaml](../family.yaml)).
+  Platform-specific use belongs in the project's own repository.
 - Open-source SOAR with agent and MCP support: Tracecat (AGPL-3.0, pre-1.0) and Shuffle (AGPL-3.0,
   v2.3.0 added AI agent and MCP actions). Cisco's Foundation-Sec-8B is an open-weight security LLM
   for SOC summaries and MITRE mapping. Most other "AI SOC" repos are demos.

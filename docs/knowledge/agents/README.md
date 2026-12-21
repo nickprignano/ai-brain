@@ -987,7 +987,7 @@ obstacle-course game for phones, before any build (2026-11-10; red-teamed, not y
 
 Once conventions like [decision 0014](../decisions/0014-family-format-auto-merge-low-risk-prs.md)
 apply to every repo, they drift: a label never created, a ruleset missing a check, a workflow copy
-left behind. [`scripts/kb/repo_audit.py`](../../../scripts/kb/repo_audit.py) lists the owner's
+left behind. `scripts/kb/repo_audit.py` (retired in [decision 0023](../decisions/0023-retire-custom-kb-framework.md)) lists the owner's
 repos from the API, reports drift per repo with a stable id (`repo/check`), and with
 `--fix repo/check,...` applies only the ids the owner names, using the owner's own `gh` login. It
 never runs from a cloud session (the session proxy refuses the API outside attached repos), and
@@ -1056,7 +1056,7 @@ Both were dropped or fixed before building.
 
 ## A capture skill for a two-layer second brain
 
-[2ndbrain](../../../skills/2ndbrain/README.md) is a Claude skill that closes out a thread: it
+`2ndbrain` (retired in [decision 0023](../decisions/0023-retire-custom-kb-framework.md)) was a Claude skill that closes out a thread: it
 reviews what the thread produced, proposes captures in one batch, and writes the approved ones to
 the project's own KB or this KB (by PR, after a public-safety check) or to a private notes repo. It
 refuses secrets and customer or tenant specifics. Its sync mode reads this KB's directives and
