@@ -60,6 +60,9 @@ architecture and security boundaries across enterprise agents, see
 [Mental model and concept map for enterprise AI agents](enterprise-agent-mental-model.md).
 For letting a machine checker (Lean, Dafny, Verus and lighter tools) decide whether agent-written
 code is right, see [Machine-checked code](machine-checked-code.md).
+For building a CPU-only hybrid RAG across curated docs and structured cloud-estate snapshots
+(including `qmd`, SQLite FTS5 hardening, and redaction/eval gotchas), see
+[CPU-only hybrid estate RAG](cpu-only-hybrid-rag.md).
 
 ## Working inside Claude: model, effort, context and fresh sessions
 

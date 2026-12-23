@@ -24,6 +24,7 @@ belongs to instead of starting a new file.
 | [agents/](agents/README.md) | Claude Code, cloud sessions, MCP servers, skills, sub-agents and guardrails for agents that act | verified |
 | [agents/enterprise-agent-mental-model.md](agents/enterprise-agent-mental-model.md) | Reference mental model, 11-layer concept map, computer-use differences, failure modes, and 10-question production readiness checklist for enterprise AI agents | partial |
 | [agents/machine-checked-code.md](agents/machine-checked-code.md) | Proof assistants and verification-aware languages (Lean, Rocq, Dafny, Verus, F*), lighter checkers, how a checker makes AI output trustworthy, and Lean for science | partial |
+| [agents/cpu-only-hybrid-rag.md](agents/cpu-only-hybrid-rag.md) | What qmd is, the CPU-only OSS RAG stack, the three-layer hybrid pattern for docs plus structured cloud-estate snapshots, and security, integrity, and eval gotchas | partial |
 | [prompting/](prompting/README.md) | System prompts, audience-specific prompts and structured output that held up in real apps | verified |
 | [prompting/library/](prompting/library/README.md) | Reusable, generalized prompts for the work and research we do: paste one, fill its placeholders, run it | verified |
 | [evals/](evals/README.md) | Testing features built on LLMs: unit tests for guardrails, LLM-as-judge and regression checks | plan |
