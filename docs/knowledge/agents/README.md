@@ -3,7 +3,7 @@ title: "Agents and Claude Code"
 summary: "Claude Code, cloud sessions, MCP servers, skills, sub-agents and guardrails for agents that act"
 topic: agents
 status: verified
-last_reviewed: 2026-12-19
+last_reviewed: 2026-12-23
 sources:
   - https://code.claude.com/docs/en/costs
   - https://code.claude.com/docs/en/memory
@@ -1302,4 +1302,47 @@ of files the server made or the owner uploaded on purpose, never as paths, URLs 
 chat can't push someone's photo or a document out. Serve downloads through short-lived signed links
 of allowlisted media types (never SVG or HTML), with `attachment`, `nosniff` and a sandbox CSP. Links
 pasted into a shared chat travel with it.
+
+## Multi-backend headless CLI routing and containment
+
+When routing outside reviews, live doc verification, or read-only repository audits across multiple
+independent headless CLIs (see [decision 0017](../decisions/0017-outside-review-for-high-stakes-work.md)
+and the reusable [external-ai-router skill](../../../skills/external-ai-router/SKILL.md)), a thin
+stdlib-only wrapper keeps subscription/OAuth quota buckets separated, avoids persistent PAYG keys
+in shared CLI config files, and applies each harness's real containment primitives per lane.
+
+Empirical containment and latency gotchas verified in December 2026:
+
+- **GitHub Copilot CLI (`@github/copilot`):** `--disable-builtin-mcps --no-custom-instructions
+  --disallow-temp-dir --no-ask-user --available-tools none` isolates single-turn reviews cleanly,
+  and remote HTTP MCP servers connect on Turn 1 without a startup race.
+- **OpenCode v2:** Always run with an ephemeral `XDG_CONFIG_HOME` and `--standalone` so global
+  MCPs and plugins do not leak into the run. Never store PAYG API keys in
+  `~/.local/share/opencode/auth.json`; inject opt-in PAYG credentials per run into the ephemeral
+  config only. Remote MCP servers can hit a short (~300 ms) Turn-1 startup race and appear on
+  Turn 2+.
+- **Claude Code CLI:** `--bare` disables OAuth subscription auth and forces API-key mode. Piping
+  large (~48 KB) review bundles over stdin can time out, whereas staging the bundle into an isolated
+  temp directory with `--tools Read --allowedTools Read --effort medium` finishes cleanly. On
+  read-only repo audits, a target repo's `.claude/settings.json` `Stop` hook can push findings out
+  of `--output-format json`'s final `result` field; pass `--output-format stream-json --verbose`.
+- **Grok Build CLI (`grok`, rebranded Cursor headless CLI, verified on `1.0.116 [stable]`):**
+  - `--tools ""` alone did not disable tools in earlier builds; pair explicit
+    `--tools`/`--disallowed-tools` **tool IDs** (`read_file`, `grep`, `list_dir`, `run_terminal_cmd`,
+    `search_replace`, `write`, `web_search`, `web_fetch`, `task`) with recognized `--allow`/`--deny`
+    **permission tool names** (`Bash`, `Read`, `Edit`, `Write`, `Grep`, `Glob`, `MCPTool(...)`,
+    `WebFetch`, `WebSearch`, `Task`, or bare `*` — globs are invalid in the tool-name position).
+  - Project-scoped `.grok/config.toml` only reads `[mcp_servers]`, `[plugins]`, `[permission]`,
+    `[env]`, and `[mcp] max_output_bytes`, so `disabled_mcp_servers` there is silently ignored and
+    inherited MCP servers from `~/.claude.json` still try to start. Setting all 10
+    `GROK_CLAUDE_*_ENABLED=false` and `GROK_CURSOR_*_ENABLED=false` env vars marks inherited MCPs
+    `[disabled]` and avoids writing `.grok/` files into audited repositories.
+  - On doc/web lookup lanes, do **not** pass `--deny Read`: it blocks `search_tool` and triggers
+    `stopReason=cancelled`. Rely on `--disallowed-tools run_terminal_cmd,search_replace,write,read_file,grep,list_dir,task`
+    with `--allow "MCPTool(<server>__*)"`, `--allow WebSearch`, and `--allow WebFetch`. In ephemeral
+    untrusted temp directories, project `.grok/config.toml` MCP servers do not auto-connect, so
+    headless runs fall back to `WebSearch`/`WebFetch` against official docs.
+  - With `--reasoning-effort medium`, `grok-4.7` passed read-only cross-document repo auditing in
+    ~106s (grounded citations, zero writes), while ~48 KB single-spec reviews still timed out at
+    150s across inline `medium`, inline `low`, and staged-file `read_file` modes.
 

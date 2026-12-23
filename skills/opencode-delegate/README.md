@@ -11,3 +11,9 @@ Running `opencode run` directly in the target project directory lets OpenCode lo
 1. Ensure `opencode` is installed and available on your `PATH` (`opencode --version`).
 2. Copy [SKILL.md](SKILL.md) into your agent's skills directory (for example `~/.gemini/skills/opencode-delegate/SKILL.md` or `~/.claude/skills/opencode-delegate/SKILL.md`).
 3. Optionally update the `Settings` block in `SKILL.md` to match your preferred OpenCode review agent or model IDs.
+
+## See also
+
+For multi-backend failover across GitHub Copilot CLI, OpenCode v2, Claude Code CLI, and Grok Build
+(rebranded Cursor headless CLI) — with strict per-lane containment and 2-round multi-lab panels —
+see [external-ai-router](../external-ai-router/README.md).
