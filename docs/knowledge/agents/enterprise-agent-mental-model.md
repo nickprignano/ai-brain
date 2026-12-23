@@ -3,7 +3,7 @@ title: "Mental model and concept map for enterprise AI agents (API/tool agents a
 summary: "Reference mental model, 11-layer concept map, computer-use differences, failure modes, and 10-question production readiness checklist for enterprise AI agents"
 topic: agents
 status: partial
-last_reviewed: 2026-12-17
+last_reviewed: 2026-12-22
 ---
 
 # Mental model and concept map for enterprise AI agents (API/tool agents and computer-use agents)
@@ -74,6 +74,7 @@ API and MCP agents operate through narrow, typed verbs. Computer-use agents (CUA
 - **Approvals shift to app, URL and workflow boundaries.** Enforce hard allowlists on reachable apps and URLs, split read-only vs. write desktop pools, and require out-of-band human approval (with task-plan hash pinning) before launching a write-capable CUA task or crossing sensitive app boundaries (for example, moving from view-only screens to submit/export screens).
 - **Pre-inference secret isolation and video as the audit trail.** Recording frames and input events is essential for forensics, but vaulting recordings after the fact does **not** protect secrets that already crossed `Loop <--> Model` in raw screenshots. Handle login and MFA **out-of-band** (brokered SSO or credential injection on a paused, unrecorded frame before the model sees the screen), mask password/secret fields in both screenshots and keystroke/input-event logs, enforce vendor ZDR, store audit video encrypted in an isolated vault, and pass only redacted, hashed outcome metadata back into downstream agent memory.
 - **Lower reliability, higher cost and non-idempotency—prefer an API whenever one exists.** UI layouts drift, unexpected dialogs appear, visual loops burn far more tokens and latency than an API call, and clicking `Submit` has **no idempotency key**. Require deterministic pre/post-state UI verification and **zero blind retries** on CUA mutations. Treat CUA strictly as a fallback for legacy UI-only systems with no API, CLI or IaC path.
+- **Contrast case — [`microsoft/UFO`](https://github.com/microsoft/UFO) (`v3.0.10`, MIT; UFO² arXiv `2504.14603`, UFO³ Galaxy arXiv `2511.11332`):** UFO illustrates both sides of enterprise CUA engineering. *Where it helps Layers 3 and 10:* pairing UI Automation with native application APIs (such as WinCOM exposed through local MCP servers) and speculative multi-action batching reduces visual-loop brittleness and cuts model calls. *Why wrapper and environment controls still decide safety (Layers 2, 3, 4, 5, 8):* UFO's own disclaimer notes that `SAFE_GUARD` relies on the model marking actions as `CONFIRM` (not an independent policy gate or sandbox), default configs attach a command-line executor alongside UI tools and send unredacted screenshots without fail-closed secret-field masking, and dynamic LLM-rewritten multi-device DAGs (`UFO³` Galaxy) conflict with out-of-band, plan-hash-pinned human approvals.
 
 ## Common failure modes and anti-patterns
 
