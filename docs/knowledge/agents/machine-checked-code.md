@@ -1,9 +1,9 @@
 ---
 title: "Machine-checked code: Lean's equivalents for software, and why they matter for AI-written code"
-summary: "Proof assistants and verification-aware languages (Lean, Rocq, Dafny, Verus, F*), lighter checkers, how a checker makes AI output trustworthy, and Lean for science"
+summary: "Proof assistants and verification-aware languages (Lean, Rocq, Dafny, Verus, F*), non-code AI verification ladder, the autoformalization gap, zero-spend offline cite-and-render pattern, and Lean for science"
 topic: agents
 status: partial
-last_reviewed: 2026-12-19
+last_reviewed: 2026-12-22
 sources:
   - https://lean-lang.org/use-cases/cedar/
   - https://arxiv.org/abs/2509.22908
@@ -63,6 +63,82 @@ Lean: a small, checked reference model plus a fast check that the real code matc
 - **Checkers are a strong guardrail for agents generally.** The same loop (generate, check,
   reject, retry) works with weaker checkers: a type checker, a schema validator, a test suite, a
   linter. A proof checker is just the strongest of them.
+
+## Beyond code: verifying non-code AI outputs
+
+There is no single universal "Lean for AI outputs." Lean works for math because mathematics is a
+closed formal system with an unambiguous target statement and a tiny trusted kernel. General AI
+outputs span open-world prose, policies, and judgment calls, so verification splits into a ladder
+by output type:
+
+| Output type | Closest Lean equivalent | What it actually guarantees |
+|---|---|---|
+| Math & formal logic | Lean 4, Rocq, Isabelle | Full machine-checked proof of correctness (no `sorry`s) |
+| Software / code | Dafny, Verus, F\*, Lean + differential testing | Code meets its formal spec on all inputs |
+| Business rules / policy Q&A | SMT solvers (`SMT-LIB` / Z3), e.g., AWS Bedrock Guardrails Automated Reasoning checks | Translates policy rules and an answer into logic and returns `VALID`, `INVALID` (with counterexample), or `AMBIGUOUS` |
+| Agent tool calls / permissions | Policy engines (Cedar, OPA/Rego) + sandboxes | Deterministically blocks disallowed actions regardless of what the model proposed |
+| Structured syntax | JSON Schema / CFG constrained decoding | Output conforms to a grammar at generation time — **not** that the values are true |
+| Open-ended prose & world facts | None (no formal standard) | Only heuristic/probabilistic checks (citation/grounding checks, NLI, eval suites) and process standards (NIST AI RMF, ISO/IEC 42001) |
+
+**The autoformalization gap.** Even the strongest non-code approach (SMT checking natural-language
+answers) has two unverified translation boundaries outside the solver:
+1. **Human intent → formal spec:** does the rule capture what the policy author actually meant?
+2. **Model prose → formal claim:** did the translator preserve every caveat, scope limit, and exception?
+
+Inside the formal box the solver is exact; outside it, error is bounded rather than zero. The
+practical pattern is to treat the model as an untrusted proposer and push high-stakes boundaries
+as far down the ladder as the domain allows.
+
+## The zero-spend offline pattern: cite pinned IDs, render verbatim
+
+Checking free-form model paraphrases with a second LLM ("LLM-as-a-judge") adds ongoing API cost,
+quota management, latency, and correlated failure modes. A cheaper, deterministic alternative is
+to **eliminate the paraphrase from the trusted output**:
+
+1. **Maintain a hash-pinned, claim-addressed reference corpus.** Store immutable source pins
+   (commit SHAs or doc fingerprints), short summaries in your own words, explicit standing labels
+   (`published` requirement vs. `guidance` vs. `prior` estimate vs. `gap`), scope tags (for
+   example, cloud or environment applicability with fail-closed defaults), and empirical override
+   records (`agrees`, `disagrees`, `extends`) linked by public evidence.
+2. **Agents emit typed IDs, not prose.** Require structured citations matching a strict regex
+   grammar (plus explicit boolean polarity for structured capability flags), keeping reasoning and
+   draft prose off the verification edge.
+3. **Run a pure-stdlib deterministic checker offline.** Verify bundle hashes, ID syntax and
+   resolution, mandatory cloud/scope-filtered `disagrees`/`extends` observation discovery and
+   attachment, per-proposition standing (so an unrelated higher-standing citation cannot elevate a
+   `prior` or `gap`), complete per-reference freshness/drift coverage, deterministic verdict
+   precedence (`unsupported > unchecked > citation_verified / supported`), and immediate
+   deterministic fallback on malformed coordinator output (zero model retries).
+4. **Render canonical pinned text verbatim.** Let code — not the model — render the pinned
+   summary, any linked override text, standing caveats, source URL, and pin. Anything drifted,
+   unscanned, out of scope, or an unbacked negative claim terminates as `unchecked` for human
+   review.
+
+**Be honest about the guarantee.** This pattern delivers **deterministic citation integrity and
+pinned-evidence rendering** at zero incremental verification-model spend (conditional on eligible
+free CI infrastructure and maintained source metadata). It does **not** prove unrestricted
+natural-language entailment or that a cited record answers the user's question — label verbatim
+renders `citation_verified` (or `rendered_from_pin`), distinct from `supported`.
+
+### Three kinds of math behind validation (don't mix them up)
+
+When teams layer empirical benchmarks or probabilistic verifiers on top of a deterministic kernel,
+keep the three certainty ceilings separate:
+
+- **Deductive predicates (checker code):** Deterministic and reproducible for explicitly
+  implemented rules, conditional on trusted inputs, bug-free code, and pinned contract semantics.
+- **Empirical measurements (field/benchmark runs):** Tested on independent run-level samples (avoid
+  pseudo-replication across repeated trials in one run) using unequal-variance comparisons
+  (Welch's *t*), bootstrap confidence intervals on medians, non-parametric effect sizes (Hedges'
+  *g*, Cliff's *δ*), and Popperian falsification (one evidenced `disagrees` record can block or
+  demote a candidate standard).
+- **Probabilistic verifier bounds (only if adding an LLM judge):** Use exact Clopper–Pearson
+  binomial bounds over stratified seeded faults with family-wise α control (and a paired exact
+  sign test before adding a second judge). **Separate seeded-fault recall from real-world error:**
+  only a blinded natural holdout estimates operational false-pass rate, where zero observed misses
+  gives the exact one-sided 95% upper bound `p_upper = 1 - 0.05^(1/n)` (`0/30` → ≤ 9.51%, `0/59` →
+  ≤ 4.95%, `0/299` → ≤ 0.997%). For dual-model agreement without proven independence, use the
+  general Fréchet bounds `max(0, ε1 + ε2 - 1)` to `min(ε1, ε2)` — never assume `ε1 * ε2`.
 
 ## What a solo developer on Windows could try
 
