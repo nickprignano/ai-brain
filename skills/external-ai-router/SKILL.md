@@ -27,6 +27,8 @@ containment and zero PAYG API spend by default.
 - Refuses non-existent directories, the user home directory, blocked path segments (`personal`,
   `private`, `secrets`, extendable with comma-separated `EXTERNAL_AI_ROUTER_BLOCKED_PARTS`), or
   directories containing `leak_words.txt` on `--lane repo-audit`.
+- Refuses non-`repo-audit` temp workdirs that sit inside a git repository (prevents CLIs from
+  walking up into a parent repo's config/instructions).
 - Isolates each CLI backend per lane:
   - **`copilot`:** `--disable-builtin-mcps --no-custom-instructions --disallow-temp-dir --no-ask-user`
     with `--available-tools none` on `red-team`, `microsoft-learn` MCP on `ms-docs`/`web-research`,
@@ -113,6 +115,12 @@ python3 "$HOME/.gemini/skills/external-ai-router/scripts/dispatch_ai.py" \
   - `red-team` — adversarial attack for correctness bugs, security/privacy gaps, quota/cost traps, and contract mismatches.
 - **First-person operator voice:** Frame prompts as `"We are deciding..."` or `"I need to..."`
   instead of `"the user wants..."` to reduce meta-hedging.
+- **Record your own verdict first (anti-anchoring):** Write down the host agent's call and key
+  assumptions *before* calling `--lane panel`, and enforce **whoever built it never grades it**
+  (route post-build verification to a different model family).
+- **Falsifiable flip premises & preserved dissent:** Round 2 includes `[PREMISE]` (the single
+  checkable assumption that would flip a verdict); keep dismissed objections visible with a
+  one-line reason rather than smoothing them into false consensus.
 - **Consensus ≠ truth:** Agreement across two labs is still a weak signal. Prioritize `CHALLENGE`,
   `EXPLORE`, and `SHIFT` tensions in the synthesis, scan the verbatim Round 1 section for
   un-reacted solo catches, and verify every claim against primary docs or source code before acting.
