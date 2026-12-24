@@ -3,7 +3,7 @@ title: "Agents and Claude Code"
 summary: "Claude Code, cloud sessions, MCP servers, skills, sub-agents and guardrails for agents that act"
 topic: agents
 status: verified
-last_reviewed: 2026-12-23
+last_reviewed: 2026-12-24
 sources:
   - https://code.claude.com/docs/en/costs
   - https://code.claude.com/docs/en/memory
@@ -698,6 +698,86 @@ tool results or images; brokering MCP credentials from host to sandbox is not im
 to run coding agents on repos, so it doesn't replace the sandbox repo above; its controls are the
 checklist to hold any computer-use setup to, including Claude's own.
 
+## Antigravity 6-tier enforcement ladder and lifecycle hooks (proposed)
+
+Prose rules in `AGENTS.md` or global instructions still allow repeated mistakes once context grows
+or a session starts unprimed. The proposed architecture in
+[decision 0024](../decisions/0024-zero-repeat-mistakes-enforcement-ladder.md)
+([specification](../../zero-repeat-mistakes/SPEC.md),
+[red-team report](../../zero-repeat-mistakes/RED-TEAM.md); not yet built) routes each durable
+lesson to the highest deterministic tier that prevents recurrence cheaply:
+
+- **Tier 1 (`PreToolUse`):** Consolidates hardcoded leak/security/protected-path gates (`force_ask`
+  on hook configs/scripts/registries, fail-closed, `os._exit(0)` on `deny`) and a declarative stdlib
+  `antipatterns.json` registry (pinned under `<gemini_home>`, `utf-8-sig`, isolated `try/except`,
+  fail-open with visible warning, `deny > force_ask > ask`, never `allow`, ReDoS-bounded)
+  **in-process** inside one Python runner (`< 50 ms` incremental budget, explicit `timeout: 5`,
+  avoiding an extra Windows ~181 ms `py -3` / ~57–71 ms `python.exe` subprocess spawn).
+- **Tier 2 (`PostToolUse`):** Runs fast, in-process checks (`ast.parse`, `json.loads`, pinned
+  `<gemini_home>` leak scan — never executing workspace code; `<= 512 KB`; JSONC/templates/fixtures
+  excluded; `uvx`/`npx`/network banned) on `write_file|edit_file`, failing open on timeouts/encoding
+  errors and using `overwriteResult` only on deterministic errors (`EDIT APPLIED ON DISK`, strict
+  no-echo `rule <id>, line <N>` for leak hits).
+- **Tier 3 (CI & repo checks):** `leak_check.py`, `gitleaks`, and `unittest` catch edits made
+  outside hooked sessions.
+- **Tier 4 (`SessionStart` & `PreInvocation`):** `SessionStart` skips UNC/cloud placeholders and
+  injects a compact (`<= 400` token) runtime brief backed by pinned anchored
+  `verification_commands.json`; `PreInvocation` exits `{}` before disk I/O unless
+  `invocationNum == 0`, defaults strictly to public-only gotchas, and injects at most two
+  debounced tips.
+- **Tier 5 (`Stop`):** Blocks turn completion at most once (`NO_TOOL_CALL`,
+  `not payload.get("continuationActive")`, `payload.get("executionNum", 0) == 0`, `fullyIdle`) when
+  completed (`status == "DONE"`) code/config edits lack a subsequent anchored verification run in
+  `transcript.jsonl`; kept disabled globally until subagent exclusion is verified by spike.
+- **Tier 6 (`lessons-learned` & friction miner):** Promotes repeated friction mined from
+  `transcript.jsonl` (allowlist-first `--json` export, expanded path/secret scrubbing, no free-text
+  prompt/regex dumps) up Tiers 1–5 and prunes global-rule prose only after a canary-deny/canary-fire
+  liveness test proves the enforcing hook is active.
+
+**Antigravity hook runtime constraints (verified before implementation):**
+
+- Only `"command"` hooks are supported, running synchronously via `cmd /c` (Windows) or `sh -c`
+  (POSIX) with CWD set to the `hooks.json` directory (not the agent's `cwd`); ban `~` in trailing
+  script arguments, `./` relative executable prefixes, unescaped `%` in `cmd /c`, and untrusted
+  repo-committed `.agents/hooks.json`; enforce Python `>= 3.11`, `utf-8-sig` config loads, and
+  resolve relative `toolCall.args.Path` values against `payload["cwd"]`.
+- `stdout` uses strict camelCase protojson (`PreInvocation` requires `PreInvocationHookResult`,
+  never `additionalContext`; `Stop` should emit `{"decision": "allow"}` or `"continue"`).
+- User and workspace hooks fail open on non-zero exit or malformed JSON; to block in `PreToolUse`,
+  exit `0` and emit `{"decision": "deny", "reason": "..."}` without echoing matched secrets or
+  denywords.
+- Of `36` red-team scenarios (Rounds 1–2 + independent Round 3 cross-family review), `31` are
+  mitigated in the spec and `5` remain residual/spike-gated (`RT-01` Windows subprocess floor,
+  `RT-06`/`RT-07` `Stop` protojson/subagent/idle spikes, `RT-16` shared `.agents/hooks.json`
+  `PATH`-resolved runner spike, and `RT-22` local `leak_words.txt` pre-PR hygiene), alongside
+  `SessionStart` empty/multi-root/resumed/subagent `workspacePaths`, `PostToolUse`
+  `overwriteResult`, `PreInvocation` `invocationNum == 0`, and `PreToolUse` `force_ask` UX spikes.
+
+### Pre-tool guard pattern (in-process rules, quoting, and scoped instructions)
+
+When preventing recurring CLI and file-edit mistakes across agent sessions, split `PreToolUse`
+checks in-process rather than layering separate hook subprocesses or bloating global instructions:
+
+- **In-process Tier 1A/1B split (`< 50 ms` budget):** Run both tiers inside one Python hook runner
+  to avoid an extra Windows process-spawn hit (~57–71 ms for `python.exe` or ~181 ms for `py -3`).
+  Execute Tier 1A hardcoded fail-closed security, secret, leak, and protected-path gates first
+  (`force_ask` on hook configs, scripts, and rule registries; `flush()` + `os._exit(0)` on
+  `deny`). Run the declarative Tier 1B antipattern registry next inside an isolated `try/except`
+  so registry parse or lint errors fail open with a visible diagnostic rather than disabling Tier
+  1A. Enforce strict precedence (`deny > force_ask > ask`, never `allow`), static ReDoS lint
+  bounds on regex rules, payload length caps for Tier 1B scans, and no-echo diagnostics
+  (`rule <id>, line <N>`) so matched secrets or denywords never reach logs or model context.
+- **Shell quoting and PR-text guardrails:** On Windows PowerShell 5.1, double-quoted here-strings
+  (`@"..."@`) and double-quoted strings evaluate backticks as escape sequences (`` `n ``, `` `t ``,
+  `` `` ``) before CLI tools such as `gh pr create` run, mangling Markdown code fences and
+  emitting stray control characters. Guard shell invocations to require single-quoted here-strings
+  (`@' ... '@`) or `--body-file <path>`, and pair the pre-tool check with a CI PR-text hygiene
+  scanner so edits or human-submitted PRs are checked before merge.
+- **Concise root `AGENTS.md` plus path-scoped instructions:** Keep the root `AGENTS.md` compact
+  (under `200` lines) with universal rules only, and push path-specific invariants (workflows,
+  tests, docs, site assets) into glob-scoped `.github/instructions/*.instructions.md` files so
+  agents load detailed constraints only when touching matching files.
+
 ## What counts as the owner's yes
 
 A decision, a merge or a write to a private layer waits for the owner's own words in chat, such
@@ -1056,6 +1136,40 @@ descriptions would update themselves. A Fable red team judged it overbuilt: it w
 drift (wording) and not the common one (a status never flipped), and it would add network calls
 to a static page. It also caught that the first data fix would have failed the PR link check.
 Both were dropped or fixed before building.
+
+### Per-job workflow-hygiene guard across an org
+
+Checking workflow files across a multi-repo org by hand misses drift quickly, and importing
+third-party YAML parsers inside a reusable CI action breaks zero-install portability when a shared
+tool check runs from a pinned ref. A stdlib-only per-job workflow-hygiene guard solves both:
+
+- **Custom stdlib fail-closed YAML profile parser (Profile v1):** Parse `.github/workflows/*.yml`
+  using Python's standard library alone under strict caps (file byte size, nesting depth, expression
+  length) and reject unsupported or ambiguous YAML constructs fail-closed — tabs on structure
+  lines, anchors (`&`), aliases (`*`), merge keys (`<<:`), and multi-document streams (`---`).
+- **Five enforced per-job rules:**
+  1. **Cost-gated `macos-*` runners:** On cost-gated triggers (`pull_request`,
+     `pull_request_target`, `workflow_call`, `schedule`, `merge_group`, and non-tag `push`),
+     require a job-level `if:` validated by a linear recursive-descent boolean AST parser: `Or`
+     requires both branches gated, `And` passes if either is gated, `!` negation and non-gate
+     atoms fail closed, and only explicit predicates (`github.event_name == 'workflow_dispatch'`,
+     `startsWith(github.ref, 'refs/tags/')`, `github.ref_type == 'tag'`) satisfy the gate.
+  2. **Ban larger-runner labels:** Reject `-(4|8|16|32|64)-cores` and `-(large|xlarge|2xlarge)`
+     runner labels across all triggers.
+  3. **Pin third-party `uses:` to 40-char commit SHAs:** Require full 40-character hex commit SHAs
+     (or `docker://...@sha256:...`, or local `./` actions) on every `uses:` reference.
+  4. **Explicit least-privilege `permissions:`:** Reject `write-all` and `read-all`, and require
+     explicit per-job `permissions:` on every job in multi-job workflows whenever top-level
+     `permissions:` grants `: write`.
+  5. **Disable checkout credential persistence by default:** Require `persist-credentials: false`
+     on `actions/checkout`, permitting opt-out only on non-PR push jobs via an explicit inline
+     comment (`persist-credentials: true  # hygiene: allow-persist-credentials`) or an explicit
+     `<workflow_filename>:<job_id>` allowlist entry.
+- **Centralized org rollout:** Call a single reusable `workflow_call` workflow pinned to a 40-char
+  commit SHA with a matching `tools-ref` input (guarding against untrusted PR forks overriding
+  `use-local-tools`), gate the workflow-hygiene check behind an opt-in boolean input so sibling
+  repos can remediate and opt in one PR at a time, and regenerate each repo's SPDX SBOM when
+  workflow action pins change.
 
 ## A capture skill for a two-layer second brain
 
