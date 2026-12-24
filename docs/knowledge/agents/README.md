@@ -1346,3 +1346,14 @@ Empirical containment and latency gotchas verified in December 2026:
     ~106s (grounded citations, zero writes), while ~48 KB single-spec reviews still timed out at
     150s across inline `medium`, inline `low`, and staged-file `read_file` modes.
 
+**Prior art worth knowing:** [`hex/claude-council`](https://github.com/hex/claude-council) documents
+seat-home and git-ancestor isolation across subscription-auth CLIs;
+[`chaseai-yt/council`](https://github.com/chaseai-yt/council) codifies "whoever built it never
+grades it" and tiered Ask/Back-and-forth/Hand-off/Loop workflows;
+[`SinanTufekci/agent-intern`](https://github.com/SinanTufekci/agent-intern) wraps multiple CLI
+logins as an MCP server backed by fake-CLI unit tests;
+[`antonbabenko/deliberation`](https://github.com/antonbabenko/deliberation) emphasizes recording the
+host's own verdict before seeing the panel and keeping dissent reasons visible; and
+[`zhjai/agent-arena`](https://github.com/zhjai/agent-arena) provides an evidence-first debate
+protocol with dissent preservation.
+

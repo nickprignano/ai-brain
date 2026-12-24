@@ -157,9 +157,9 @@ PANEL_SLOTS: list[tuple[str, list[tuple[str, str]]]] = [
     ),
 ]
 
-REACTION_TAGS = ("CHALLENGE", "EXPLORE", "CORE", "SHIFT", "KEEP")
+REACTION_TAGS = ("CHALLENGE", "EXPLORE", "CORE", "SHIFT", "KEEP", "PREMISE")
 REACTION_TAG_RE = re.compile(
-    r"^\s*(?:[-*]\s*)?(?:\*\*)?\[?(CHALLENGE|EXPLORE|CORE|SHIFT|KEEP)\]?(?:\*\*)?\s*[:\-—]?\s*(.+)$",
+    r"^\s*(?:[-*]\s*)?(?:\*\*)?\[?(CHALLENGE|EXPLORE|CORE|SHIFT|KEEP|PREMISE)\]?(?:\*\*)?\s*[:\-—]?\s*(.+)$",
     re.IGNORECASE,
 )
 
@@ -196,6 +196,16 @@ def filter_payg_chain(chain: list[tuple[str, str]], payg_provider: str) -> list[
     if payg_provider == "bedrock":
         return [(b, m) for b, m in chain if m.startswith("amazon-bedrock/")]
     return list(chain)
+
+
+def assert_not_in_git_repo(path: Path) -> None:
+    """Refuse isolated temp workdirs that sit inside a git repository."""
+    resolved = path.resolve()
+    for candidate in (resolved, *resolved.parents):
+        if (candidate / ".git").exists():
+            raise ValueError(
+                f"Refusing isolated temp workdir inside git repository ({candidate}): {resolved}"
+            )
 
 
 def get_blocked_path_parts() -> set[str]:
@@ -453,6 +463,10 @@ def run_attempt(
         tmp_path = Path(tmp)
         work_dir = repo_dir if (lane == "repo-audit" and repo_dir is not None) else (tmp_path / "work")
         if work_dir != repo_dir:
+            try:
+                assert_not_in_git_repo(work_dir)
+            except ValueError as exc:
+                return fail("refused", str(exc))
             work_dir.mkdir(parents=True, exist_ok=True)
 
         if backend == "copilot":
@@ -918,7 +932,9 @@ def build_reaction_prompt(
         "- [CORE]: decisive point that settles or anchors the decision\n"
         "- [SHIFT]: where the peer changed your own Round 1 position (and why)\n"
         "- [KEEP]: important claim worth keeping intact\n"
-        "Prioritize genuine disagreements, blind spots, and shifts over polite agreement.\n\n"
+        "- [PREMISE]: the single checkable premise or evidence that would flip your verdict\n"
+        "Prioritize genuine disagreements, blind spots, and shifts over polite agreement.\n"
+        "Preserve dissent: if you dismiss a peer's point, include a one-line reason rather than dropping it silently.\n\n"
         f"--- Original Prompt ---\n{original_prompt}\n\n"
         f"--- Your Round 1 Position ({own_label}) ---\n{own_text}\n\n"
         f"--- Peer Round 1 Position ({peer_label}) ---\n{peer_text}\n"
@@ -981,6 +997,8 @@ def format_panel_markdown(
         section("Open Questions & Blind Spots (EXPLORE)", merged["EXPLORE"]),
         "",
         section("Pivotal & Changed Views (CORE / SHIFT)", merged["CORE"] + merged["SHIFT"]),
+        "",
+        section("Falsifiable Flip Premises (PREMISE)", merged["PREMISE"]),
         "",
         section("Kept Agreements (KEEP)", merged["KEEP"]),
     ]
