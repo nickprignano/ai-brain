@@ -17,6 +17,9 @@ from pathlib import Path
 
 DEFAULT_BLOCKED_PATH_PARTS = {"personal", "private", "secrets"}
 BLOCKED_PATH_PARTS_ENV = "EXTERNAL_AI_ROUTER_BLOCKED_PARTS"
+CONFIG_ENV = "EXTERNAL_AI_ROUTER_CONFIG"
+GEMINI_HOME_ENV = "GEMINI_HOME"
+VALID_BACKENDS = {"copilot", "opencode", "claude", "grok"}
 OPENCODE_ALLOWED_PROVIDERS = {"github-copilot", "opencode-go", "opencode", "ollama"}
 OPENCODE_PAYG_PROVIDERS = {"google", "openrouter", "amazon-bedrock"}
 GOOGLE_ENV_VARS = ("GEMINI_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY")
@@ -208,25 +211,150 @@ def assert_not_in_git_repo(path: Path) -> None:
             )
 
 
-def get_blocked_path_parts() -> set[str]:
-    """Return blocked directory name segments (case-insensitive), extended via env var."""
+def resolve_config_path(config_path: Path | None = None) -> Path:
+    """Resolve optional local override config path via explicit arg, env vars, or ~/.gemini default."""
+    if config_path is not None:
+        return Path(config_path).expanduser()
+    env_cfg = os.environ.get(CONFIG_ENV, "").strip()
+    if env_cfg:
+        return Path(env_cfg).expanduser()
+    gemini_home = os.environ.get(GEMINI_HOME_ENV, "").strip()
+    if gemini_home:
+        return Path(gemini_home).expanduser() / "config" / "external-ai-router.json"
+    return Path.home() / ".gemini" / "config" / "external-ai-router.json"
+
+
+def _validate_override_chain(raw_chain: object, label: str) -> list[tuple[str, str]]:
+    if not isinstance(raw_chain, list) or not raw_chain:
+        raise ValueError(f"Router override '{label}' must be a non-empty list of [backend, model] pairs.")
+    chain: list[tuple[str, str]] = []
+    for idx, entry in enumerate(raw_chain):
+        if not isinstance(entry, (list, tuple)) or len(entry) != 2:
+            raise ValueError(
+                f"Router override '{label}[{idx}]' must be a 2-element [backend, model] pair."
+            )
+        backend, model = entry
+        if not isinstance(backend, str) or backend not in VALID_BACKENDS:
+            raise ValueError(
+                f"Router override '{label}[{idx}]' has unknown backend {backend!r}."
+            )
+        if not isinstance(model, str) or not model.strip():
+            raise ValueError(
+                f"Router override '{label}[{idx}]' must have a non-empty model string."
+            )
+        cleaned_model = model.strip()
+        if backend == "opencode":
+            validate_opencode_model(cleaned_model, allow_payg=False)
+        chain.append((backend, cleaned_model))
+    return chain
+
+
+def load_router_overrides(config_path: Path | None = None) -> dict[str, object]:
+    """Load optional local lane/panel/blocked-part overrides without mutating module globals."""
+    lane_chains: dict[str, list[tuple[str, str]]] = {
+        lane: list(chain) for lane, chain in LANE_CHAINS.items()
+    }
+    panel_map: dict[str, list[tuple[str, str]]] = {
+        slot: list(chain) for slot, chain in PANEL_SLOTS
+    }
+    blocked_parts: list[str] = []
+
+    resolved = resolve_config_path(config_path)
+    if not resolved.exists():
+        return {
+            "lane_chains": lane_chains,
+            "panel_slots": [(slot, panel_map[slot]) for slot, _ in PANEL_SLOTS],
+            "blocked_path_parts": blocked_parts,
+        }
+    if not resolved.is_file():
+        raise ValueError(f"Router override config is not a regular file: {resolved}")
+
+    try:
+        raw_text = resolved.read_text(encoding="utf-8")
+        data = json.loads(raw_text)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError(f"Failed to parse router override config {resolved}: {exc}") from exc
+
+    if not isinstance(data, dict):
+        raise ValueError(f"Router override config {resolved} must contain a JSON object.")  # noqa: TRY004
+
+    allowed_top_keys = {"lane_chains", "panel_slots", "blocked_path_parts"}
+    unknown_top = sorted(set(data.keys()) - allowed_top_keys)
+    if unknown_top:
+        raise ValueError(f"Unknown key(s) in router override config {resolved}: {unknown_top}")
+
+    if "lane_chains" in data:
+        raw_lanes = data["lane_chains"]
+        if not isinstance(raw_lanes, dict):
+            raise ValueError("Router override 'lane_chains' must be a JSON object.")
+        unknown_lanes = sorted(set(raw_lanes.keys()) - set(LANE_CHAINS.keys()))
+        if unknown_lanes:
+            raise ValueError(f"Unknown lane(s) in router override 'lane_chains': {unknown_lanes}")
+        for lane, raw_chain in raw_lanes.items():
+            lane_chains[lane] = _validate_override_chain(raw_chain, f"lane_chains.{lane}")
+
+    if "panel_slots" in data:
+        raw_slots = data["panel_slots"]
+        if not isinstance(raw_slots, dict):
+            raise ValueError("Router override 'panel_slots' must be a JSON object.")
+        allowed_slots = {slot for slot, _ in PANEL_SLOTS}
+        unknown_slots = sorted(set(raw_slots.keys()) - allowed_slots)
+        if unknown_slots:
+            raise ValueError(f"Unknown slot(s) in router override 'panel_slots': {unknown_slots}")
+        for slot, raw_chain in raw_slots.items():
+            panel_map[slot] = _validate_override_chain(raw_chain, f"panel_slots.{slot}")
+
+    if "blocked_path_parts" in data:
+        raw_blocked = data["blocked_path_parts"]
+        if not isinstance(raw_blocked, list):
+            raise ValueError("Router override 'blocked_path_parts' must be a list of strings.")
+        for idx, item in enumerate(raw_blocked):
+            if not isinstance(item, str) or not item.strip():
+                raise ValueError(
+                    f"Router override 'blocked_path_parts[{idx}]' must be a non-empty string."
+                )
+            blocked_parts.append(item.strip().lower())
+
+    return {
+        "lane_chains": lane_chains,
+        "panel_slots": [(slot, panel_map[slot]) for slot, _ in PANEL_SLOTS],
+        "blocked_path_parts": blocked_parts,
+    }
+
+
+def get_blocked_path_parts(
+    config_path: Path | None = None,
+    overrides: dict[str, object] | None = None,
+) -> set[str]:
+    """Return blocked directory name segments (case-insensitive), extended via env var and config."""
     extra = os.environ.get(BLOCKED_PATH_PARTS_ENV, "")
     parts = set(DEFAULT_BLOCKED_PATH_PARTS)
     for item in extra.split(","):
         cleaned = item.strip().lower()
         if cleaned:
             parts.add(cleaned)
+    cfg = overrides if overrides is not None else load_router_overrides(config_path)
+    raw_cfg_parts = cfg.get("blocked_path_parts", [])
+    if isinstance(raw_cfg_parts, list):
+        for item in raw_cfg_parts:
+            cleaned = str(item).strip().lower()
+            if cleaned:
+                parts.add(cleaned)
     return parts
 
 
-def validate_repo_dir(raw_path: str) -> Path:
+def validate_repo_dir(
+    raw_path: str,
+    config_path: Path | None = None,
+    overrides: dict[str, object] | None = None,
+) -> Path:
     """Refuse non-existent, home, or private-vault directories."""
     repo_dir = Path(raw_path).expanduser().resolve()
     if not repo_dir.exists() or not repo_dir.is_dir():
         raise ValueError(f"--repo-dir does not exist or is not a directory: {repo_dir}")
     if repo_dir == Path.home().resolve():
         raise ValueError(f"Refusing to scan user home directory: {repo_dir}")
-    blocked_parts = get_blocked_path_parts()
+    blocked_parts = get_blocked_path_parts(config_path=config_path, overrides=overrides)
     blocked = sorted({part.lower() for part in repo_dir.parts} & blocked_parts)
     if blocked:
         raise ValueError(
@@ -1026,10 +1154,12 @@ def run_panel(
     payg_provider: str = "auto",
     aws_region: str = "us-east-1",
     aws_profile: str | None = None,
+    panel_slots: list[tuple[str, list[tuple[str, str]]]] | None = None,
 ) -> tuple[dict[str, object], str, int]:
     start = time.monotonic()
     r1_results: dict[str, dict[str, object]] = {}
     r1_attempts: list[dict[str, object]] = []
+    effective_slots = panel_slots if panel_slots is not None else PANEL_SLOTS
 
     slot_chains = [
         (
@@ -1041,7 +1171,7 @@ def run_panel(
                 else []
             ),
         )
-        for slot_name, chain in PANEL_SLOTS
+        for slot_name, chain in effective_slots
     ]
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
@@ -1083,7 +1213,7 @@ def run_panel(
                     "r2_status": "skipped",
                     "r2_elapsed_s": 0.0,
                 }
-                for slot, _ in PANEL_SLOTS
+                for slot, _ in effective_slots
                 if slot in r1_results
             ],
             "round1_attempts": r1_attempts,
@@ -1092,7 +1222,7 @@ def run_panel(
         }
         return envelope, "", 1
 
-    slots = [name for name, _ in PANEL_SLOTS]
+    slots = [name for name, _ in effective_slots]
     r2_results: dict[str, dict[str, object]] = {}
     r2_attempts: list[dict[str, object]] = []
 
@@ -1156,6 +1286,94 @@ def run_panel(
     return envelope, md_text, 0
 
 
+def dispatch_lane(
+    lane: str,
+    backend: str = "auto",
+    model: str | None = None,
+    prompt_text: str = "",
+    attached_files: list[Path] | None = None,
+    repo_dir: Path | None = None,
+    timeout: int = 150,
+    allow_payg: bool = False,
+    payg_provider: str = "auto",
+    aws_region: str = "us-east-1",
+    aws_profile: str | None = None,
+    config_path: Path | None = None,
+    overrides: dict[str, object] | None = None,
+) -> dict[str, object]:
+    """Run an ordered lane failover or explicit-backend dispatch using optional overrides."""
+    cfg = overrides if overrides is not None else load_router_overrides(config_path)
+    lane_chains = cfg["lane_chains"]
+    assert isinstance(lane_chains, dict)
+    if lane not in lane_chains:
+        raise ValueError(f"Unsupported lane for dispatch_lane: {lane}")
+
+    if model and backend == "auto":
+        raise ValueError("--model requires an explicit --backend.")
+
+    effective_chain: list[tuple[str, str]] = lane_chains[lane]
+    if backend == "auto":
+        chain = list(effective_chain) + (
+            filter_payg_chain(PAYG_OVERFLOW_CHAINS.get(lane, []), payg_provider)
+            if allow_payg
+            else []
+        )
+    else:
+        if backend not in VALID_BACKENDS:
+            raise ValueError(f"Unsupported backend: {backend}")
+        first_match = next((m for b, m in effective_chain if b == backend), None)
+        chosen_model = model or first_match or DEFAULT_MODELS.get(lane, {}).get(backend)
+        if not chosen_model:
+            raise ValueError(
+                f"no default model for backend={backend} lane={lane}; pass --model."
+            )
+        if backend == "opencode":
+            validate_opencode_model(chosen_model, allow_payg=allow_payg)
+        chain = [(backend, chosen_model)]
+
+    files = list(attached_files or [])
+    attempts: list[dict[str, object]] = []
+    winner: dict[str, object] | None = None
+    for b, m in chain:
+        res = run_attempt(
+            backend=b,
+            model=m,
+            lane=lane,
+            prompt_text=prompt_text,
+            attached_files=files,
+            repo_dir=repo_dir,
+            timeout=timeout,
+            allow_payg=allow_payg,
+            aws_region=aws_region,
+            aws_profile=aws_profile,
+        )
+        attempts.append({k: v for k, v in res.items() if k != "text"})
+        if res["status"] == "ok":
+            winner = res
+            break
+
+    envelope: dict[str, object] = {
+        "status": "ok" if winner else "error",
+        "lane": lane,
+        "allow_payg": allow_payg,
+        "payg_provider": payg_provider if allow_payg else None,
+        "backend_used": winner["backend"] if winner else None,
+        "model_used": winner["model"] if winner else None,
+        "elapsed_s": winner["elapsed_s"] if winner else None,
+        "tool_calls": winner["tool_calls"] if winner else 0,
+        "cost_or_prem": winner["cost_usd"] if winner else 0.0,
+        "attempts": attempts,
+        "text": str(winner["text"]) if winner else "",
+    }
+    if not winner:
+        envelope["error"] = (
+            str(attempts[-1].get("error") or "all attempts failed")
+            if attempts
+            else "no attempts executed"
+        )
+    return envelope
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Dispatch read-only/research/review prompts across non-PAYG external AI harnesses with failover."
@@ -1211,12 +1429,18 @@ def main() -> int:
     parser = build_parser()
     args = parser.parse_args()
 
+    try:
+        overrides = load_router_overrides()
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
+
     if args.lane == "repo-audit":
         if not args.repo_dir:
             print("Error: --repo-dir is required for --lane repo-audit.", file=sys.stderr)
             return 2
         try:
-            repo_dir = validate_repo_dir(args.repo_dir)
+            repo_dir = validate_repo_dir(args.repo_dir, overrides=overrides)
         except ValueError as exc:
             print(f"Error: {exc}", file=sys.stderr)
             return 2
@@ -1257,6 +1481,8 @@ def main() -> int:
         attached_files.append(fp)
 
     if args.lane == "panel":
+        panel_slots = overrides["panel_slots"]
+        assert isinstance(panel_slots, list)
         envelope, text, rc = run_panel(
             prompt_text=prompt_text,
             attached_files=attached_files,
@@ -1266,6 +1492,7 @@ def main() -> int:
             payg_provider=args.payg_provider,
             aws_region=args.aws_region,
             aws_profile=args.aws_profile,
+            panel_slots=panel_slots,
         )
         if args.out_md and rc == 0:
             out_md = Path(args.out_md).expanduser().resolve()
@@ -1283,71 +1510,33 @@ def main() -> int:
         print(out_str)
         return rc
 
-    if args.backend == "auto":
-        chain = list(LANE_CHAINS[args.lane]) + (
-            filter_payg_chain(PAYG_OVERFLOW_CHAINS.get(args.lane, []), args.payg_provider)
-            if args.allow_payg
-            else []
-        )
-    else:
-        default_model = DEFAULT_MODELS.get(args.lane, {}).get(args.backend)
-        model = args.model or default_model
-        if not model:
-            print(
-                f"Error: no default model for backend={args.backend} lane={args.lane}; pass --model.",
-                file=sys.stderr,
-            )
-            return 2
-        if args.backend == "opencode":
-            try:
-                validate_opencode_model(model, allow_payg=args.allow_payg)
-            except ValueError as exc:
-                print(f"Error: {exc}", file=sys.stderr)
-                return 2
-        chain = [(args.backend, model)]
-
-    attempts: list[dict[str, object]] = []
-    winner: dict[str, object] | None = None
-    for backend, model in chain:
-        res = run_attempt(
-            backend=backend,
-            model=model,
+    try:
+        envelope = dispatch_lane(
             lane=args.lane,
+            backend=args.backend,
+            model=args.model,
             prompt_text=prompt_text,
             attached_files=attached_files,
             repo_dir=repo_dir,
             timeout=args.timeout,
             allow_payg=args.allow_payg,
+            payg_provider=args.payg_provider,
             aws_region=args.aws_region,
             aws_profile=args.aws_profile,
+            overrides=overrides,
         )
-        attempts.append({k: v for k, v in res.items() if k != "text"})
-        if res["status"] == "ok":
-            winner = res
-            break
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
 
-    envelope: dict[str, object] = {
-        "status": "ok" if winner else "error",
-        "lane": args.lane,
-        "allow_payg": args.allow_payg,
-        "payg_provider": args.payg_provider if args.allow_payg else None,
-        "backend_used": winner["backend"] if winner else None,
-        "model_used": winner["model"] if winner else None,
-        "elapsed_s": winner["elapsed_s"] if winner else None,
-        "tool_calls": winner["tool_calls"] if winner else 0,
-        "cost_or_prem": winner["cost_usd"] if winner else 0.0,
-        "attempts": attempts,
-    }
-    text = str(winner["text"]) if winner else ""
-
-    if args.out_md and winner:
+    text = str(envelope.get("text") or "")
+    if args.out_md and envelope.get("status") == "ok":
         out_md = Path(args.out_md).expanduser().resolve()
         out_md.parent.mkdir(parents=True, exist_ok=True)
         out_md.write_text(text, encoding="utf-8")
+        envelope.pop("text", None)
         envelope["out_md"] = str(out_md)
         envelope["chars"] = len(text)
-    else:
-        envelope["text"] = text
 
     out_str = json.dumps(envelope, indent=2)
     if args.out_json:
@@ -1356,7 +1545,7 @@ def main() -> int:
         out_json.write_text(out_str, encoding="utf-8")
 
     print(out_str)
-    return 0 if winner else 1
+    return 0 if envelope.get("status") == "ok" else 1
 
 
 if __name__ == "__main__":

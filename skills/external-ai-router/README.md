@@ -18,15 +18,21 @@ Grok Build CLI (`grok`, rebranded Cursor headless CLI). The skill itself is [SKI
 
 ## Files
 
-- [SKILL.md](SKILL.md): skill instructions, lane matrix, panel patterns, and `--allow-payg` rules.
+- [SKILL.md](SKILL.md): skill instructions, lane matrix, local override config, benchmark probes,
+  panel patterns, and `--allow-payg` rules.
 - [scripts/dispatch_ai.py](scripts/dispatch_ai.py): stdlib-only multi-backend dispatcher.
+- [scripts/bench_router.py](scripts/bench_router.py): stdlib-only benchmark harness with 3 frozen
+  public-safe probes (`containment`, `ms-docs`, `red-team-audit`) and `--dry-run` support.
 
 ## Install
 
 1. Install and sign in to whichever CLIs you use (`copilot`, `opencode`, `claude`, and/or `grok`).
 2. Copy this folder into your agent's skills directory (for example
    `~/.gemini/skills/external-ai-router/` or `~/.claude/skills/external-ai-router/`).
-3. Optionally set `EXTERNAL_AI_ROUTER_BLOCKED_PARTS` (comma-separated folder names) to block your
-   own private vault directory names in `--lane repo-audit`.
-4. Run `python3 -m unittest discover -s scripts -p "test_*.py" -v` from the repo root to verify the
+3. Optionally create `~/.gemini/config/external-ai-router.json` (or set
+   `EXTERNAL_AI_ROUTER_CONFIG` / `GEMINI_HOME`) to override `lane_chains`, `panel_slots`, or
+   `blocked_path_parts` without modifying `scripts/dispatch_ai.py` (or set
+   `EXTERNAL_AI_ROUTER_BLOCKED_PARTS` for comma-separated folder names in `--lane repo-audit`).
+4. Run `python3 skills/external-ai-router/scripts/bench_router.py --dry-run` and
+   `python3 -m unittest discover -s scripts -p "test_*.py" -v` from the repo root to verify the
    offline unit tests.
