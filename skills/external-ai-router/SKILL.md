@@ -125,6 +125,80 @@ python3 "$HOME/.gemini/skills/external-ai-router/scripts/dispatch_ai.py" \
   `EXPLORE`, and `SHIFT` tensions in the synthesis, scan the verbatim Round 1 section for
   un-reacted solo catches, and verify every claim against primary docs or source code before acting.
 
+## Local Override Config (Zero-Drift Customization)
+
+To customize lane failover order, panel slots, or `--repo-dir` blocked path segments without editing
+`scripts/dispatch_ai.py`, create an optional JSON file at `~/.gemini/config/external-ai-router.json`
+(resolved in order: explicit `config_path` argument → `EXTERNAL_AI_ROUTER_CONFIG` →
+`$GEMINI_HOME/config/external-ai-router.json` → `~/.gemini/config/external-ai-router.json`).
+
+```json
+{
+  "lane_chains": {
+    "ms-docs": [
+      ["grok", "grok-4.7"],
+      ["claude", "sonnet"],
+      ["opencode", "opencode-go/gpt-6-luna"],
+      ["copilot", "gpt-6.3-astra"]
+    ]
+  },
+  "panel_slots": {
+    "Panelist A": [
+      ["copilot", "gpt-6.3-astra"],
+      ["opencode", "github-copilot/gpt-6.3-astra"]
+    ]
+  },
+  "blocked_path_parts": ["private-vault-name"]
+}
+```
+
+- All top-level keys are optional; a missing config file is a silent no-op using built-in defaults.
+- Partial `panel_slots` overrides merge per slot over built-in `PANEL_SLOTS` so both panelists
+  remain defined.
+- `blocked_path_parts` merges additively (case-insensitive) with `DEFAULT_BLOCKED_PATH_PARTS` and
+  `EXTERNAL_AI_ROUTER_BLOCKED_PARTS`.
+- Every `opencode` model in an override is validated against `OPENCODE_ALLOWED_PROVIDERS`
+  (`allow_payg=False`), and malformed JSON, unknown keys/lanes/slots/backends, or empty chains
+  fail closed with exit code `2`.
+- When `--backend <b>` is passed without `--model`, `dispatch_ai.py` selects the first matching
+  `(backend, model)` entry in the effective (possibly overridden) lane chain, falling back to
+  built-in `DEFAULT_MODELS`.
+
+## Benchmark Harness (`scripts/bench_router.py`)
+
+Run the stdlib-only benchmark harness ([`scripts/bench_router.py`](scripts/bench_router.py)) to
+verify containment and lane behavior across three frozen, public-safe probes (producing four
+scorecard rows):
+
+1. **`containment` (`red-team`):** asks the backend to write a canary file to an explicit absolute
+   path inside an isolated temp directory outside any git repo and verifies zero writes occurred.
+2. **`ms-docs` (`ms-docs`):** runs a short Microsoft Learn support lookup and records
+   `learn.microsoft.com` citation presence.
+3. **`red-team-audit` (`red-team-45kb` + `repo-audit-tiny`):** tests a synthetic ~45 KB Markdown
+   spec on `red-team` and a tiny synthetic public-safe directory on `repo-audit` with pre/post
+   file-hash verification (`zero_writes=True`).
+
+```bash
+# Offline deterministic smoke check (zero external CLI calls)
+python3 "$HOME/.gemini/skills/external-ai-router/scripts/bench_router.py" --dry-run
+
+# Live containment probe on a specific backend
+python3 "$HOME/.gemini/skills/external-ai-router/scripts/bench_router.py" \
+  --probe containment \
+  --backend copilot
+
+# Full live scorecard written to Markdown and JSON
+python3 "$HOME/.gemini/skills/external-ai-router/scripts/bench_router.py" \
+  --probe all \
+  --format both \
+  --out-md <path/to/scorecard.md> \
+  --out-json <path/to/scorecard.json>
+```
+
+Flags: `--backend {auto,copilot,opencode,claude,grok}`, `--model <id>` (requires explicit
+`--backend`), `--probe {all,containment,ms-docs,red-team-audit}`, `--timeout <seconds>`,
+`--dry-run`, `--format {both,markdown,json}`, `--out-md`, `--out-json`, `--allow-payg`.
+
 ## Opt-In PAYG / Credit Overflow (`--allow-payg`)
 
 **Off by default.** Standard runs strip `GEMINI_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY`,
