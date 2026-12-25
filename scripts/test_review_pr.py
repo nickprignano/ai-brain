@@ -148,11 +148,27 @@ class InputValidationTests(IsolatedReviewTestCase):
         with self.assertRaises(review_pr.ReviewError):
             review_pr.validate_path_globs(["a\x00b"])
 
-        # Phase 2 posting flags fail closed with exit 2.
+        # --post comment in non-TTY without --post-from/--yes fails closed with exit 2.
+        err = io.StringIO()
+        with mock.patch.object(sys.stdin, "isatty", return_value=False), redirect_stderr(err):
+            rc = review_pr.main(
+                ["https://github.com/example-org/example-repo/pull/1", "--post", "comment", "--no-denywords"]
+            )
+        self.assertEqual(rc, review_pr.EXIT_CONFIG)
+
+        # --post-from without --post comment|review fails with exit 2.
         err = io.StringIO()
         with redirect_stderr(err):
             rc = review_pr.main(
-                ["https://github.com/example-org/example-repo/pull/1", "--post", "comment", "--no-denywords"]
+                ["https://github.com/example-org/example-repo/pull/1", "--post-from", "x.json", "--no-denywords"]
+            )
+        self.assertEqual(rc, review_pr.EXIT_CONFIG)
+
+        # --yes without --post-from fails with exit 2.
+        err = io.StringIO()
+        with redirect_stderr(err):
+            rc = review_pr.main(
+                ["https://github.com/example-org/example-repo/pull/1", "--post", "comment", "--yes", "--no-denywords"]
             )
         self.assertEqual(rc, review_pr.EXIT_CONFIG)
 
@@ -686,6 +702,439 @@ class SubprocessAndEndToEndTests(IsolatedReviewTestCase):
         overrides = dispatch_ai.load_router_overrides()
         self.assertIn("lane_chains", overrides)
         self.assertTrue(len(overrides["lane_chains"]["red-team"]) >= 1)
+
+
+class Phase2Tests(IsolatedReviewTestCase):
+    def _make_phase2_report(
+        self,
+        td: Path,
+        *,
+        repo: str = "example-org/example-repo",
+        pr_num: int = 42,
+        head_sha: str = "abc123def456",
+        rendered_body: str = "Summary line.\n\n---\n*Advisory AI review*",
+        comment_body: str = "Summary line.\n\n## Findings\n\n**[HIGH] Bug** (`src/app.py:RIGHT:2`)\n\nDetails.\n\n---\n*Advisory AI review*",
+        inline_comments: list[dict[str, object]] | None = None,
+    ) -> Path:
+        inlines = (
+            inline_comments
+            if inline_comments is not None
+            else [
+                {
+                    "path": "src/app.py",
+                    "side": "RIGHT",
+                    "line": 2,
+                    "body": "**[HIGH] Bug**\n\nDetails.",
+                }
+            ]
+        )
+        digest = review_pr.compute_content_sha256(
+            repo=repo,
+            pr_num=pr_num,
+            head_sha=head_sha,
+            rendered_body=rendered_body,
+            comment_body=comment_body,
+            inline_comments=inlines,
+        )
+        report = {
+            "schema_version": review_pr.SCHEMA_VERSION,
+            "status": "ok",
+            "repo": repo,
+            "pr": pr_num,
+            "head_sha": head_sha,
+            "content_sha256": digest,
+            "rendered_body": rendered_body,
+            "comment_body": comment_body,
+            "inline_comments": inlines,
+        }
+        path = td / "preview.json"
+        path.write_text(json.dumps(report), encoding="utf-8")
+        return path
+
+    def test_annotated_diff_and_renamed_left_downgrade(self) -> None:
+        diff = (
+            "diff --git a/old_name.py b/new_name.py\n"
+            "similarity index 80%\n"
+            "rename from old_name.py\n"
+            "rename to new_name.py\n"
+            "--- a/old_name.py\n"
+            "+++ b/new_name.py\n"
+            "@@ -10,3 +20,3 @@\n"
+            " keep\n"
+            "-removed\n"
+            "+added\n"
+            "\\ No newline at end of file\n"
+            " end\n"
+            "diff --git a/src/app.py b/src/app.py\n"
+            "--- a/src/app.py\n"
+            "+++ b/src/app.py\n"
+            "@@ -1,2 +1,2 @@\n"
+            "-old_val\n"
+            "+new_val\n"
+            " ctx\n"
+        )
+        files = review_pr.split_unified_diff(diff)
+        self.assertEqual(len(files), 2)
+        renamed = files[0]
+        self.assertTrue(renamed.is_renamed)
+        self.assertIn("[L10|R20]  keep", renamed.annotated_text)
+        self.assertIn("[L11] -removed", renamed.annotated_text)
+        self.assertIn("[R21] +added", renamed.annotated_text)
+        self.assertIn("[L12|R22]  end", renamed.annotated_text)
+        # Renamed LEFT anchors excluded; RIGHT anchors allowed.
+        self.assertIn(("new_name.py", "RIGHT", 21), renamed.valid_anchors)
+        self.assertNotIn(("new_name.py", "LEFT", 11), renamed.valid_anchors)
+
+        normal = files[1]
+        self.assertFalse(normal.is_renamed)
+        self.assertIn(("src/app.py", "LEFT", 1), normal.valid_anchors)
+        self.assertIn(("src/app.py", "RIGHT", 1), normal.valid_anchors)
+
+    def test_structured_extraction_fallback_and_inline_cap_overflow(self) -> None:
+        # Malformed JSON falls back to prose cleanly.
+        parsed, prose = review_pr.extract_structured_review("```json\n{not json\n```\nPlain review.")
+        self.assertIsNone(parsed)
+        self.assertIn("Plain review.", prose)
+
+        anchors = {("src/app.py", "RIGHT", i) for i in range(1, 30)}
+        findings = [
+            {
+                "severity": "HIGH",
+                "path": "src/app.py",
+                "side": "RIGHT",
+                "line": i,
+                "title": f"Finding {i}",
+                "body": f"Body {i}",
+            }
+            for i in range(1, 23)
+        ]
+        # Add an out-of-hunk finding and a bool-line finding (must be downgraded, never dropped).
+        findings.append(
+            {"severity": "LOW", "path": "src/app.py", "side": "RIGHT", "line": 999, "title": "OOH", "body": "Out"}
+        )
+        findings.append(
+            {"severity": "LOW", "path": "src/app.py", "side": "RIGHT", "line": True, "title": "Bool", "body": "Bad"}
+        )
+        raw_reply = "```json\n" + json.dumps({"summary": "Overview", "findings": findings}) + "\n```"
+        structured, _ = review_pr.extract_structured_review(raw_reply)
+        assert structured is not None
+        summary, inlines, body_findings, all_san = review_pr.validate_and_partition_findings(structured, anchors)
+        self.assertEqual(summary, "Overview")
+        self.assertEqual(len(inlines), review_pr.MAX_INLINE_COMMENTS)
+        self.assertEqual(len(body_findings), 4)
+        self.assertEqual(len(all_san), 24)
+        reasons = {item["downgrade_reason"] for item in body_findings}
+        self.assertEqual(reasons, {"inline_cap_overflow", "out_of_hunk_or_renamed_left", "invalid_anchor"})
+
+    def test_github_body_cap_resanitizes_and_closes_fence(self) -> None:
+        long_main = "```python\n" + ("x = 1\n" * 12000)
+        marker = review_pr.build_idempotency_marker("example-org", "example-repo", 42, "review", "abc123")
+        suffix = f"\n\n---\n*Footer*\n\n{marker}"
+        capped = review_pr.enforce_github_body_cap(long_main, suffix)
+        self.assertLessEqual(len(capped), review_pr.GITHUB_MAX_BODY_CHARS)
+        self.assertTrue(capped.endswith(marker))
+        self.assertIn("```", capped.split("[truncated:")[0])
+        self.assertEqual(
+            review_pr.match_idempotency_marker(capped, "example-org", "example-repo", 42, "review", "abc123"),
+            "abc123",
+        )
+        # Marker not on final line must not match.
+        self.assertIsNone(
+            review_pr.match_idempotency_marker(capped + "\ntrailing", "example-org", "example-repo", 42, "review")
+        )
+
+    def test_lockfile_acquire_contention_and_stale_reclaim(self) -> None:
+        lock_path = review_pr.acquire_pr_lock("example-org", "example-repo", 77)
+        try:
+            self.assertTrue(lock_path.is_file())
+            with self.assertRaises(review_pr.ReviewError) as ctx:
+                review_pr.acquire_pr_lock("example-org", "example-repo", 77)
+            self.assertEqual(ctx.exception.exit_code, review_pr.EXIT_RUNTIME)
+        finally:
+            review_pr.release_pr_lock(lock_path)
+        self.assertFalse(lock_path.exists())
+
+        # Stale dead PID lock gets reclaimed.
+        lock_path.write_text(json.dumps({"pid": 99999999, "created_at": 1.0}), encoding="utf-8")
+        reclaimed = review_pr.acquire_pr_lock("example-org", "example-repo", 77)
+        try:
+            data = json.loads(reclaimed.read_text(encoding="utf-8"))
+            self.assertEqual(data["pid"], os.getpid())
+        finally:
+            review_pr.release_pr_lock(reclaimed)
+
+        # Expired mtime lock gets reclaimed even if PID is alive.
+        lock_path.write_text(json.dumps({"pid": os.getpid(), "created_at": 1.0}), encoding="utf-8")
+        old_ts = 1000.0
+        os.utime(lock_path, (old_ts, old_ts))
+        reclaimed2 = review_pr.acquire_pr_lock("example-org", "example-repo", 77)
+        review_pr.release_pr_lock(reclaimed2)
+
+    def test_manual_pagination_stops_short_and_caps_at_ten_pages(self) -> None:
+        seen_endpoints: list[str] = []
+
+        def fake_gh(args: list[str], timeout: int = 60, input_text: str | None = None) -> str:
+            ep = args[1]
+            seen_endpoints.append(ep)
+            self.assertNotIn("--paginate", args)
+            self.assertNotIn("--slurp", args)
+            if ep.endswith("page=1"):
+                return json.dumps([{"id": i} for i in range(100)])
+            return json.dumps([{"id": 100}, {"id": 101}])
+
+        with mock.patch.object(review_pr, "run_gh_command", side_effect=fake_gh):
+            items = review_pr.fetch_paginated_gh_list("repos/example-org/example-repo/issues/1/comments")
+        self.assertEqual(len(items), 102)
+        self.assertEqual(len(seen_endpoints), 2)
+
+        cap_calls: list[str] = []
+
+        def fake_gh_full(args: list[str], timeout: int = 60, input_text: str | None = None) -> str:
+            cap_calls.append(args[1])
+            return json.dumps([{"id": i} for i in range(100)])
+
+        with mock.patch.object(review_pr, "run_gh_command", side_effect=fake_gh_full):
+            items_full = review_pr.fetch_paginated_gh_list("repos/example-org/example-repo/issues/1/comments")
+        self.assertEqual(len(items_full), 1000)
+        self.assertEqual(len(cap_calls), 10)
+
+    def test_post_from_hash_mismatch_and_target_mismatch(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            rep = self._make_phase2_report(Path(td))
+            # Tamper with rendered_body -> exit 3.
+            tampered = json.loads(rep.read_text(encoding="utf-8"))
+            tampered["rendered_body"] = "TAMPERED"
+            rep.write_text(json.dumps(tampered), encoding="utf-8")
+            with self.assertRaises(review_pr.ReviewError) as ctx:
+                review_pr.load_post_from_report(str(rep), "example-org", "example-repo", 42, [], set())
+            self.assertEqual(ctx.exception.exit_code, review_pr.EXIT_SECURITY)
+
+            # Repo mismatch -> exit 2.
+            rep2 = self._make_phase2_report(Path(td), pr_num=99)
+            with self.assertRaises(review_pr.ReviewError) as ctx2:
+                review_pr.load_post_from_report(str(rep2), "example-org", "example-repo", 42, [], set())
+            self.assertEqual(ctx2.exception.exit_code, review_pr.EXIT_CONFIG)
+
+    def test_gh_version_fork_refusal_and_output_scan_inline_secret(self) -> None:
+        with (
+            mock.patch.object(review_pr, "run_gh_command", return_value="gh version 2.19.0\n"),
+            self.assertRaises(review_pr.ReviewError) as ctx,
+        ):
+            review_pr.check_gh_version()
+        self.assertEqual(ctx.exception.exit_code, review_pr.EXIT_CONFIG)
+
+        with mock.patch.object(review_pr, "run_gh_command", return_value="gh version 2.94.0\n"):
+            self.assertEqual(review_pr.check_gh_version(), (2, 94, 0))
+
+        # Fork PR refused without --allow-fork-post.
+        pub = {"isPrivate": False, "visibility": "PUBLIC", "nameWithOwner": "example-org/example-repo"}
+
+        def fake_gh_fork(args: list[str], timeout: int = 60, input_text: str | None = None) -> str:
+            if args == ["--version"]:
+                return "gh version 2.94.0\n"
+            if args[:2] == ["repo", "view"]:
+                return json.dumps(pub)
+            if args[:2] == ["pr", "view"]:
+                return json.dumps(_sample_metadata(is_fork=True))
+            if args[:1] == ["api"] and "pulls/42" in args[1]:
+                return json.dumps({"locked": False})
+            raise AssertionError(f"Unexpected gh call: {args}")
+
+        with (
+            mock.patch.object(review_pr, "run_gh_command", side_effect=fake_gh_fork),
+            mock.patch.object(sys.stdin, "isatty", return_value=True),
+            redirect_stderr(io.StringIO()),
+        ):
+            rc = review_pr.main(
+                ["https://github.com/example-org/example-repo/pull/42", "--post", "comment", "--no-denywords"]
+            )
+        self.assertEqual(rc, review_pr.EXIT_SECURITY)
+
+        # Output scan catches secret inside inline_comments[0].body.
+        secret = _synth_gh_token("Q1w2E3r4T5y6")
+        hits, red = review_pr.scan_review_outputs(
+            "Clean body",
+            "Clean comment",
+            [{"path": "src/app.py", "side": "RIGHT", "line": 2, "body": f"leak {secret}"}],
+            [],
+            set(),
+        )
+        self.assertTrue(any(h.section == "inline_comments[0].body" for h in hits))
+        self.assertNotIn(secret, red)
+        self.assertIn("[REDACTED:github_token]", red)
+
+    def test_post_from_review_decline_accept_and_duplicate_skip(self) -> None:
+        pub = {"isPrivate": False, "visibility": "PUBLIC", "nameWithOwner": "example-org/example-repo"}
+        posted_payloads: list[tuple[list[str], str | None]] = []
+        with tempfile.TemporaryDirectory() as td:
+            rep = self._make_phase2_report(Path(td))
+            marker = review_pr.build_idempotency_marker("example-org", "example-repo", 42, "review", "abc123def456")
+
+            def make_fake_gh(existing_reviews: list[dict[str, object]]):
+                def _gh(args: list[str], timeout: int = 60, input_text: str | None = None) -> str:
+                    if args == ["--version"]:
+                        return "gh version 2.94.0\n"
+                    if args[:2] == ["repo", "view"]:
+                        return json.dumps(pub)
+                    if args[:2] == ["pr", "view"] and args[-1] == "headRefOid":
+                        return json.dumps({"headRefOid": "abc123def456"})
+                    if args[:2] == ["pr", "view"]:
+                        return json.dumps(_sample_metadata())
+                    if args == ["api", "user"]:
+                        return json.dumps({"login": "reviewer-bot"})
+                    if args[:1] == ["api"] and "pulls/42/reviews" in args[1] and "--method" not in args:
+                        return json.dumps(existing_reviews)
+                    if args[:1] == ["api"] and "pulls/42" in args[1] and "--method" not in args:
+                        return json.dumps({"locked": False})
+                    if "--method" in args:
+                        posted_payloads.append((args, input_text))
+                        return json.dumps({"id": 1})
+                    raise AssertionError(f"Unexpected gh call: {args}")
+
+                return _gh
+
+            # Decline at HITL prompt -> exit 0, zero writes, fallback saved.
+            out_buf = io.StringIO()
+            err_buf = io.StringIO()
+            with (
+                mock.patch.object(review_pr, "run_gh_command", side_effect=make_fake_gh([])),
+                mock.patch.object(sys.stdin, "isatty", return_value=True),
+                mock.patch("builtins.input", return_value="n"),
+                redirect_stdout(out_buf),
+                redirect_stderr(err_buf),
+            ):
+                rc_decl = review_pr.main(
+                    [
+                        "https://github.com/example-org/example-repo/pull/42",
+                        "--post",
+                        "review",
+                        "--post-from",
+                        str(rep),
+                        "--no-denywords",
+                    ]
+                )
+            self.assertEqual(rc_decl, review_pr.EXIT_OK)
+            self.assertEqual(posted_payloads, [])
+            self.assertIn("Inline comments (1)", out_buf.getvalue())
+            self.assertIn("Saved fallback" if "Saved fallback" in err_buf.getvalue() else "Post declined", err_buf.getvalue())
+
+            # Accept with --post-from --yes -> posts COMMENT-only review via stdin.
+            with (
+                mock.patch.object(review_pr, "run_gh_command", side_effect=make_fake_gh([])),
+                redirect_stderr(io.StringIO()),
+            ):
+                rc_acc = review_pr.main(
+                    [
+                        "https://github.com/example-org/example-repo/pull/42",
+                        "--post",
+                        "review",
+                        "--post-from",
+                        str(rep),
+                        "--yes",
+                        "--no-denywords",
+                    ]
+                )
+            self.assertEqual(rc_acc, review_pr.EXIT_OK)
+            self.assertEqual(len(posted_payloads), 1)
+            method_args, payload_str = posted_payloads[0]
+            self.assertIn("--input", method_args)
+            assert payload_str is not None
+            payload = json.loads(payload_str)
+            self.assertEqual(payload["event"], "COMMENT")
+            self.assertEqual(payload["commit_id"], "abc123def456")
+            self.assertEqual(len(payload["comments"]), 1)
+
+            # Duplicate review for same head_sha -> skips cleanly without posting.
+            posted_payloads.clear()
+            existing = [{"user": {"login": "reviewer-bot"}, "body": f"old\n\n{marker}"}]
+            with (
+                mock.patch.object(review_pr, "run_gh_command", side_effect=make_fake_gh(existing)),
+                redirect_stderr(io.StringIO()),
+            ):
+                rc_dup = review_pr.main(
+                    [
+                        "https://github.com/example-org/example-repo/pull/42",
+                        "--post",
+                        "review",
+                        "--post-from",
+                        str(rep),
+                        "--yes",
+                        "--no-denywords",
+                    ]
+                )
+            self.assertEqual(rc_dup, review_pr.EXIT_OK)
+            self.assertEqual(posted_payloads, [])
+
+    def test_patch_toctou_and_stale_head_after_prompt_fail_closed(self) -> None:
+        pub = {"isPrivate": False, "visibility": "PUBLIC", "nameWithOwner": "example-org/example-repo"}
+        marker = review_pr.build_idempotency_marker("example-org", "example-repo", 42, "comment", "oldsha")
+        posted: list[list[str]] = []
+
+        # PATCH TOCTOU fails when comment author changed before PATCH.
+        def fake_gh_toctou(args: list[str], timeout: int = 60, input_text: str | None = None) -> str:
+            if args[:2] == ["repo", "view"]:
+                return json.dumps(pub)
+            if args[:2] == ["pr", "view"] and args[-1] == "headRefOid":
+                return json.dumps({"headRefOid": "abc123def456"})
+            if args[:1] == ["api"] and "issues/comments/55" in args[1]:
+                return json.dumps({"user": {"login": "other-user"}, "body": f"hi\n\n{marker}"})
+            if args[:1] == ["api"] and "pulls/42" in args[1]:
+                return json.dumps({"locked": False})
+            if "--method" in args:
+                posted.append(args)
+            raise AssertionError(f"Unexpected call: {args}")
+
+        with (
+            mock.patch.object(review_pr, "run_gh_command", side_effect=fake_gh_toctou),
+            redirect_stderr(io.StringIO()),
+            self.assertRaises(review_pr.ReviewError) as ctx,
+        ):
+            review_pr.post_to_github(
+                owner="example-org",
+                repo="example-repo",
+                pr_num=42,
+                post_mode="comment",
+                head_sha="abc123def456",
+                auth_login="reviewer-bot",
+                existing_comment_id=55,
+                final_body=f"body\n\n{marker}",
+                inline_comments=[],
+                has_out_md=False,
+            )
+        self.assertEqual(ctx.exception.exit_code, review_pr.EXIT_SECURITY)
+        self.assertEqual(posted, [])
+
+        # Head SHA advanced before posting -> exit 3, zero writes.
+        def fake_gh_stale(args: list[str], timeout: int = 60, input_text: str | None = None) -> str:
+            if args[:2] == ["repo", "view"]:
+                return json.dumps(pub)
+            if args[:2] == ["pr", "view"] and args[-1] == "headRefOid":
+                return json.dumps({"headRefOid": "newsha999"})
+            if args[:1] == ["api"] and "pulls/42" in args[1]:
+                return json.dumps({"locked": False})
+            if "--method" in args:
+                posted.append(args)
+            raise AssertionError(f"Unexpected call: {args}")
+
+        with (
+            mock.patch.object(review_pr, "run_gh_command", side_effect=fake_gh_stale),
+            redirect_stderr(io.StringIO()),
+            self.assertRaises(review_pr.ReviewError) as ctx2,
+        ):
+            review_pr.post_to_github(
+                owner="example-org",
+                repo="example-repo",
+                pr_num=42,
+                post_mode="review",
+                head_sha="abc123def456",
+                auth_login="reviewer-bot",
+                existing_comment_id=None,
+                final_body="body",
+                inline_comments=[],
+                has_out_md=False,
+            )
+        self.assertEqual(ctx2.exception.exit_code, review_pr.EXIT_SECURITY)
+        self.assertEqual(posted, [])
 
 
 if __name__ == "__main__":
