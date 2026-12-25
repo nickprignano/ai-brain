@@ -1471,3 +1471,35 @@ host's own verdict before seeing the panel and keeping dissent reasons visible; 
 [`zhjai/agent-arena`](https://github.com/zhjai/agent-arena) provides an evidence-first debate
 protocol with dissent preservation.
 
+## Parallel Antigravity sessions with Git worktrees
+
+When running multiple concurrent sessions inside one Antigravity project against a Git repository
+([Projects docs](https://antigravity.google/docs/projects)), default to **`main` + New worktree**
+for independent tasks. Each session gets an isolated worktree directory and branch so parallel
+agents cannot overwrite each other's files, staging area, or checked-out branch, and each PR starts
+from a clean baseline instead of dragging in commits from whatever branch the primary checkout has
+open.
+
+**When to choose something else:**
+
+- **Stacked change depending on an open branch:** `<feature-branch>` + **New worktree**.
+- **Continuing work on an existing branch/PR:** resume that session (Git does not allow two
+  worktrees to check out the same branch simultaneously).
+- **Read-only Q&A, research, or a single solo edit:** **Local** mode avoids unnecessary worktree
+  clutter.
+- **Two tasks editing the same files:** run sequentially or coordinate in one session (parallel
+  worktrees only move the conflict to merge time).
+
+**Gotchas:**
+
+- **Stale local `main`:** Picking `main` forks from the local `main` ref, not `origin/main`.
+  Refresh local `main` before spinning up a batch of parallel worktrees without switching the
+  primary checkout's branch via `git fetch origin main:main` (or `git pull --ff-only` inside the
+  worktree where `main` is checked out), or select `origin/main` after fetching.
+- **Gitignored files do not carry over:** Untracked or ignored artifacts (`.env`, `node_modules`,
+  `.venv`, local caches) are absent in a fresh worktree and must be installed or recreated per
+  worktree when needed.
+- **Worktree cleanup:** Finished sessions leave worktrees and branches behind after PRs merge.
+  Clean them up periodically with `git worktree remove <path>`, `git branch -d <branch>`, and
+  `git worktree prune`.
+
