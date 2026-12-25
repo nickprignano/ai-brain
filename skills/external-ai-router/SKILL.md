@@ -214,6 +214,40 @@ Flags: `--backend {auto,copilot,opencode,claude,grok}`, `--model <id>` (requires
 `--backend`), `--probe {all,containment,ms-docs,red-team-audit}`, `--timeout <seconds>`,
 `--dry-run`, `--format {both,markdown,json}`, `--out-md`, `--out-json`, `--allow-payg`.
 
+## GitHub PR Review Helper (`scripts/review_pr.py`)
+
+Stdlib-only Python 3.11+ helper ([`scripts/review_pr.py`](scripts/review_pr.py)) that wraps
+`dispatch_ai.py --lane red-team --prompt-file` for on-demand reviews of **public** GitHub pull
+requests via local `gh` (non-PAYG only; see ADR 0025 and
+[`docs/github-pr-review-router/SPEC.md`](../../docs/github-pr-review-router/SPEC.md)).
+
+- **Read-only by default (`--post none`):** annotates unified diff hunks with `[R<n>]` / `[L<n>]`
+  line numbers, filters lockfiles/minified/binary files, strips invisible Unicode before scanning,
+  runs `dispatch_ai.py` in an ephemeral temp directory outside any git repo with an allowlisted
+  child environment (zero `--file`, `--repo-dir`, or `--allow-payg`), enforces runtime
+  `tool_calls == 0`, validates fenced-JSON findings against diff hunks (falling back to prose),
+  sanitizes output with a CommonMark-aware state machine, and writes a schema v2 JSON report with
+  `content_sha256` and unit-safe attempt meters.
+- **Same-artifact HITL posting (`--post-from`):** `--post comment` (idempotent issue comment) and
+  `--post review` (`COMMENT`-only, pinned to `headRefOid`) verify `content_sha256`, re-scan output
+  fields, check repository visibility/lock/head freshness (and comment author/marker on `PATCH`),
+  require an interactive `[y/N]` confirmation (unless `--post-from` is paired with `--yes`), and
+  refuse fork PRs unless `--allow-fork-post` is set.
+
+```bash
+# Local read-only preview (default --post none)
+python3 "$HOME/.gemini/skills/external-ai-router/scripts/review_pr.py" \
+  https://github.com/<owner>/<repo>/pull/<n> \
+  --out-md <path/to/review-preview.md> \
+  --out-json <path/to/review-preview.json>
+
+# Post the exact previewed artifact as a COMMENT-only review (interactive [y/N])
+python3 "$HOME/.gemini/skills/external-ai-router/scripts/review_pr.py" \
+  https://github.com/<owner>/<repo>/pull/<n> \
+  --post review \
+  --post-from <path/to/review-preview.json>
+```
+
 ## Opt-In PAYG / Credit Overflow (`--allow-payg`)
 
 **Off by default.** Standard runs strip `GEMINI_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY`,
