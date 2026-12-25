@@ -134,9 +134,10 @@ PLAYBOOKS: dict[str, str] = {
         "answer first."
     ),
     "red-team": (
-        "We are red-teaming this spec or artifact before shipping. Attack it adversarially "
-        "for correctness bugs, security/privacy gaps, quota/cost traps, and contract "
-        "mismatches. Cite specific evidence and rank findings by severity."
+        "We are running a defensive pre-ship defect review of this spec or artifact. "
+        "Audit it rigorously for correctness bugs, security-control and privacy gaps, "
+        "quota/cost traps, and contract mismatches. Cite specific evidence, rank findings "
+        "by severity, and list what is acceptable as is."
     ),
 }
 
@@ -587,7 +588,10 @@ def run_attempt(
             "text": "",
         }
 
-    with tempfile.TemporaryDirectory(prefix=f"ag-router-{backend}-") as tmp:
+    with tempfile.TemporaryDirectory(
+        prefix=f"ag-router-{backend}-",
+        ignore_cleanup_errors=True,
+    ) as tmp:
         tmp_path = Path(tmp)
         work_dir = repo_dir if (lane == "repo-audit" and repo_dir is not None) else (tmp_path / "work")
         if work_dir != repo_dir:

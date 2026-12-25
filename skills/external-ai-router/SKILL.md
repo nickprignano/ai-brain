@@ -112,7 +112,7 @@ python3 "$HOME/.gemini/skills/external-ai-router/scripts/dispatch_ai.py" \
   - `contested-decision` — clearest recommendation, strongest counter-argument, and reversal condition.
   - `design-review` — highest-impact structural flaws, hidden assumptions, missing failure modes, and what to cut.
   - `uncertainty-expansion` — blind spots, unstated dependencies, edge cases, and highest-leverage questions first.
-  - `red-team` — adversarial attack for correctness bugs, security/privacy gaps, quota/cost traps, and contract mismatches.
+  - `red-team` — defensive defect review for correctness bugs, security-control/privacy gaps, quota/cost traps, and contract mismatches (plus what is acceptable as is).
 - **First-person operator voice:** Frame prompts as `"We are deciding..."` or `"I need to..."`
   instead of `"the user wants..."` to reduce meta-hedging.
 - **Record your own verdict first (anti-anchoring):** Write down the host agent's call and key
@@ -124,6 +124,21 @@ python3 "$HOME/.gemini/skills/external-ai-router/scripts/dispatch_ai.py" \
 - **Consensus ≠ truth:** Agreement across two labs is still a weak signal. Prioritize `CHALLENGE`,
   `EXPLORE`, and `SHIFT` tensions in the synthesis, scan the verbatim Round 1 section for
   un-reacted solo catches, and verify every claim against primary docs or source code before acting.
+
+## One-Pass Gate Cap & Prompt Discipline
+
+- **One invocation max per gate/stage:** Run at most **1** external call per review gate or stage
+  (for example, at most 1 pre-build `--lane panel`, and at most 1 post-build `--lane red-team` or
+  `--lane repo-audit`). Never re-run an external review to verify fixes already applied, never
+  manually fan out two parallel `--lane red-team` calls on the same bundle (use a single
+  `--lane panel` when dual-lab diversity is required up front), and never offer an "optional
+  follow-up external review pass" in assistant next-step menus once a gate returns.
+- **Defensive-audit prompt framing:** Frame `--lane red-team` prompts as a *defensive architecture,
+  contract, cost, and security-control defect review* (avoid *"attack / exploit / find bypasses"*
+  phrasing that can trigger safety refusals on the security lens and tempt a second pass).
+- **Bundle size ceilings:** Keep attached review bundles `<= 45 KB` for `--lane red-team` and
+  `<= 35 KB` for `--lane panel` (focused excerpts + invariants, not whole-repo dumps) so a single
+  call finishes within the default timeout without re-slicing.
 
 ## Local Override Config (Zero-Drift Customization)
 

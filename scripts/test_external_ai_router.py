@@ -343,6 +343,37 @@ class ExternalAiRouterTests(IsolatedRouterEnvTestCase):
             self.assertIn("git repository", str(res["error"]))
             mock_run.assert_not_called()
 
+    def test_run_attempt_ignores_tempdir_cleanup_errors(self) -> None:
+        captured_kwargs: dict[str, object] = {}
+        real_tempdir = tempfile.TemporaryDirectory
+
+        class FakeTempDir:
+            def __init__(self, *args: object, **kwargs: object) -> None:
+                captured_kwargs.update(kwargs)
+                self._td = real_tempdir()
+
+            def __enter__(self) -> str:
+                return self._td.__enter__()
+
+            def __exit__(self, *args: object) -> bool | None:
+                return self._td.__exit__(*args)
+
+        stdout = json.dumps({"type": "assistant.message", "data": {"content": "OK"}})
+        proc = subprocess.CompletedProcess(args=[], returncode=0, stdout=stdout, stderr="")
+        with (
+            mock.patch.object(dispatch_ai.tempfile, "TemporaryDirectory", FakeTempDir),
+            mock.patch.object(dispatch_ai, "resolve_copilot_cmd", return_value=["copilot"]),
+            mock.patch.object(dispatch_ai.subprocess, "run", return_value=proc),
+        ):
+            res = dispatch_ai.run_attempt("copilot", "gpt-6.3-astra", "red-team", "hi", [], None, 30)
+        self.assertEqual(res["status"], "ok")
+        self.assertIs(captured_kwargs.get("ignore_cleanup_errors"), True)
+
+    def test_red_team_playbook_uses_defensive_framing(self) -> None:
+        pb = dispatch_ai.PLAYBOOKS["red-team"]
+        self.assertNotIn("Attack it adversarially", pb)
+        self.assertIn("acceptable as is", pb.lower())
+
     def test_run_attempt_copilot_containment(self) -> None:
         def make_proc(stdout: str) -> subprocess.CompletedProcess[str]:
             return subprocess.CompletedProcess(args=[], returncode=0, stdout=stdout, stderr="")
