@@ -74,6 +74,9 @@ LANE_CHAINS: dict[str, list[tuple[str, str]]] = {
         ("claude", "sonnet"),
         ("grok", "grok-4.7"),
     ],
+    "external-review": [
+        ("grok", "grok-4.7"),
+    ],
 }
 
 DEFAULT_MODELS: dict[str, dict[str, str]] = {
@@ -103,6 +106,9 @@ PAYG_OVERFLOW_CHAINS: dict[str, list[tuple[str, str]]] = {
         ("opencode", "google/gemini-4-neon"),
         ("opencode", "openrouter/anthropic/claude-sonnet-5.5"),
         ("opencode", "amazon-bedrock/us.anthropic.claude-sonnet-5-5"),
+    ],
+    "external-review": [
+        ("opencode", "openrouter/x-ai/grok-4.7"),
     ],
 }
 
@@ -292,7 +298,13 @@ def load_router_overrides(config_path: Path | None = None) -> dict[str, object]:
         if unknown_lanes:
             raise ValueError(f"Unknown lane(s) in router override 'lane_chains': {unknown_lanes}")
         for lane, raw_chain in raw_lanes.items():
-            lane_chains[lane] = _validate_override_chain(raw_chain, f"lane_chains.{lane}")
+            parsed_chain = _validate_override_chain(raw_chain, f"lane_chains.{lane}")
+            if lane == "external-review" and any(b != "grok" for b, _ in parsed_chain):
+                raise ValueError(
+                    "Router override 'lane_chains.external-review' only allows backend 'grok' "
+                    "(strict third-lab isolation)."
+                )
+            lane_chains[lane] = parsed_chain
 
     if "panel_slots" in data:
         raw_slots = data["panel_slots"]
@@ -593,7 +605,11 @@ def run_attempt(
         ignore_cleanup_errors=True,
     ) as tmp:
         tmp_path = Path(tmp)
-        work_dir = repo_dir if (lane == "repo-audit" and repo_dir is not None) else (tmp_path / "work")
+        work_dir = (
+            repo_dir
+            if (lane in ("repo-audit", "external-review") and repo_dir is not None)
+            else (tmp_path / "work")
+        )
         if work_dir != repo_dir:
             try:
                 assert_not_in_git_repo(work_dir)
@@ -678,6 +694,24 @@ def run_attempt(
             elif lane in ("ms-docs", "web-research"):
                 perms = [
                     {"action": "*", "resource": "*", "effect": "deny"},
+                    {"action": "websearch", "resource": "*", "effect": "allow"},
+                    {"action": "webfetch", "resource": "*", "effect": "allow"},
+                    {"action": "execute", "resource": "*", "effect": "allow"},
+                    {"action": "microsoft-learn_*", "resource": "*", "effect": "allow"},
+                ]
+                mcps = {
+                    "microsoft-learn": {
+                        "type": "remote",
+                        "url": MSLEARN_URL,
+                        "oauth": False,
+                    }
+                }
+            elif lane == "external-review":
+                perms = [
+                    {"action": "*", "resource": "*", "effect": "deny"},
+                    {"action": "read", "resource": "*", "effect": "allow"},
+                    {"action": "glob", "resource": "*", "effect": "allow"},
+                    {"action": "grep", "resource": "*", "effect": "allow"},
                     {"action": "websearch", "resource": "*", "effect": "allow"},
                     {"action": "webfetch", "resource": "*", "effect": "allow"},
                     {"action": "execute", "resource": "*", "effect": "allow"},
@@ -861,10 +895,26 @@ def run_attempt(
                 ]
                 (proj_cfg_dir / "config.toml").write_text("\n".join(cfg_lines) + "\n", encoding="utf-8")
             prompt_file = tmp_path / "prompt.md"
-            prompt_file.write_text(
-                combine_prompt_with_files(prompt_text, attached_files),
-                encoding="utf-8",
-            )
+            if lane == "external-review" and repo_dir is None and attached_files:
+                staged_names: list[str] = []
+                for idx, path in enumerate(attached_files):
+                    candidate = path.name
+                    if (work_dir / candidate).exists():
+                        candidate = f"{idx + 1:02d}-{path.name}"
+                    shutil.copy2(path, work_dir / candidate)
+                    staged_names.append(candidate)
+                file_list = ", ".join(f"./{name}" for name in staged_names)
+                prompt_file.write_text(
+                    f"Read the staged file(s) in the current directory before answering: "
+                    f"{file_list}. Do not modify any files or run any shell commands.\n\n"
+                    f"{prompt_text}",
+                    encoding="utf-8",
+                )
+            else:
+                prompt_file.write_text(
+                    combine_prompt_with_files(prompt_text, attached_files),
+                    encoding="utf-8",
+                )
             cmd = base_cmd + [
                 "--cwd",
                 str(work_dir),
@@ -880,6 +930,38 @@ def run_attempt(
             ]
             if lane == "red-team":
                 cmd += ["--reasoning-effort", "medium", "--deny", "*", "--disable-web-search"]
+            elif lane == "external-review":
+                cmd += [
+                    "--reasoning-effort",
+                    "low",
+                    "--max-turns",
+                    "8",
+                    "--disable-web-search",
+                    "--tools",
+                    "read_file,grep,list_dir",
+                    "--disallowed-tools",
+                    "run_terminal_cmd,search_replace,write,web_search,web_fetch,task",
+                    "--allow",
+                    "Read",
+                    "--allow",
+                    "Grep",
+                    "--allow",
+                    "Glob",
+                    "--deny",
+                    "Bash",
+                    "--deny",
+                    "Edit",
+                    "--deny",
+                    "Write",
+                    "--deny",
+                    "WebFetch",
+                    "--deny",
+                    "WebSearch",
+                    "--deny",
+                    "Task",
+                    "--deny",
+                    "MCPTool(*)",
+                ]
             elif lane == "repo-audit":
                 cmd += [
                     "--reasoning-effort",
@@ -1333,6 +1415,19 @@ def dispatch_lane(
             )
         if backend == "opencode":
             validate_opencode_model(chosen_model, allow_payg=allow_payg)
+        if lane == "external-review":
+            allowed_grok = backend == "grok"
+            allowed_payg_grok = (
+                backend == "opencode"
+                and allow_payg
+                and chosen_model.startswith("openrouter/x-ai/")
+            )
+            if not (allowed_grok or allowed_payg_grok):
+                raise ValueError(
+                    "Lane 'external-review' enforces strict xAI Grok isolation: only "
+                    "--backend grok, or --backend opencode --allow-payg with an "
+                    "'openrouter/x-ai/*' model, is permitted."
+                )
         chain = [(backend, chosen_model)]
 
     files = list(attached_files or [])
@@ -1400,8 +1495,13 @@ def build_parser() -> argparse.ArgumentParser:
     prompt_group.add_argument("--prompt", help="Prompt text.")
     prompt_group.add_argument("--prompt-file", help="Path to UTF-8 prompt file.")
     parser.add_argument("--file", action="append", default=[], help="Attach file(s) (repeatable).")
-    parser.add_argument("--repo-dir", help="Public repo directory (required only for --lane repo-audit).")
-    parser.add_argument("--timeout", type=int, default=150, help="Per-attempt timeout in seconds (default: 150).")
+    parser.add_argument("--repo-dir", help="Public repo directory (required for --lane repo-audit; optional for --lane external-review).")
+    parser.add_argument(
+        "--timeout",
+        type=int,
+        default=None,
+        help="Per-attempt timeout in seconds (default: 240 for external-review, 150 otherwise).",
+    )
     parser.add_argument("--out-md", help="Optional path to write extracted Markdown response.")
     parser.add_argument("--out-json", help="Optional path to write full JSON envelope.")
     parser.add_argument(
@@ -1448,14 +1548,29 @@ def main() -> int:
         except ValueError as exc:
             print(f"Error: {exc}", file=sys.stderr)
             return 2
+    elif args.lane == "external-review":
+        if args.repo_dir:
+            try:
+                repo_dir = validate_repo_dir(args.repo_dir, overrides=overrides)
+            except ValueError as exc:
+                print(f"Error: {exc}", file=sys.stderr)
+                return 2
+        else:
+            repo_dir = None
     else:
         if args.repo_dir:
             print(
-                f"Error: --repo-dir is only allowed with --lane repo-audit (got {args.lane}).",
+                f"Error: --repo-dir is only allowed with --lane repo-audit or --lane external-review (got {args.lane}).",
                 file=sys.stderr,
             )
             return 2
         repo_dir = None
+
+    effective_timeout = (
+        args.timeout
+        if args.timeout is not None
+        else (240 if args.lane == "external-review" else 150)
+    )
 
     if args.lane == "panel" and (args.backend != "auto" or args.model):
         print("Error: --lane panel does not accept --backend or --model overrides.", file=sys.stderr)
@@ -1522,7 +1637,7 @@ def main() -> int:
             prompt_text=prompt_text,
             attached_files=attached_files,
             repo_dir=repo_dir,
-            timeout=args.timeout,
+            timeout=effective_timeout,
             allow_payg=args.allow_payg,
             payg_provider=args.payg_provider,
             aws_region=args.aws_region,

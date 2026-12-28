@@ -48,6 +48,12 @@ containment and zero PAYG API spend by default.
     - `repo-audit`: `--reasoning-effort medium --disable-web-search --tools read_file,grep,list_dir
       --disallowed-tools run_terminal_cmd,search_replace,write,web_search,web_fetch,task
       --deny MCPTool(*)` (writes zero files inside `--repo-dir`).
+    - `external-review`: strict third-lab xAI Grok lane (`--reasoning-effort low --max-turns 8
+      --disable-web-search --tools read_file,grep,list_dir`, same write/shell/web/MCP denies, zero
+      `.grok/` files written inside `--repo-dir`; stages `--file` attachments into the isolated
+      temp dir when `--repo-dir` is omitted; default timeout `240s`). Headless `grok 1.0.116`
+      currently exposes no native web-search tool under these flags, so live `websearch`/`webfetch`
+      + `microsoft-learn` applies only to opt-in `--allow-payg` OpenRouter `openrouter/x-ai/grok-4.7`.
     - `ms-docs` / `web-research`: `--reasoning-effort medium` +
       `--disallowed-tools run_terminal_cmd,search_replace,write,read_file,grep,list_dir,task` +
       `--allow "MCPTool(microsoft-learn__*)" --allow WebSearch --allow WebFetch` + write/shell/task
@@ -61,6 +67,7 @@ containment and zero PAYG API spend by default.
 | `ms-docs` | `claude` (`sonnet`) | `opencode` (`opencode-go/gpt-6-luna`) | `copilot` (`gpt-6.3-astra`) | `grok` (`grok-4.7`, short prompts) |
 | `web-research` | `opencode` (`opencode-go/gpt-6-luna`) | `copilot` (`gpt-6.3-astra`) | `grok` (`grok-4.7`, short prompts) | — |
 | `repo-audit` | `opencode` (`opencode-go/claude-haiku-5-5`) | `opencode` (`opencode-go/gpt-6-luna`) | `copilot` (`claude-sonnet-5.5`) | `claude` (`sonnet`, `stream-json`) → `grok` (`grok-4.7`, `--reasoning-effort medium`) |
+| `external-review` | `grok` (`grok-4.7`, `--reasoning-effort low --max-turns 8`) | **Hard-stop by default** *(never falls back to OpenAI/Anthropic/Gemini)* | Opt-in `--allow-payg` only: `opencode` (`openrouter/x-ai/grok-4.7`) | — |
 | `panel` | **Slot A:** `copilot` (`gpt-6.3-astra`) → `opencode` (`github-copilot/gpt-6.3-astra`) → `opencode` (`opencode-go/gpt-6-luna`) | **Slot B:** `claude` (`sonnet`, staged `Read`) → `opencode` (`github-copilot/claude-opus-5.5`) → `copilot` (`claude-sonnet-5.5`) → `opencode` (`opencode-go/claude-haiku-5-5`) | Round 1 independent answers (parallel) | Round 2 typed cross-reactions (parallel) |
 
 *(In the JSON output, `cost_or_prem` reports Copilot premium request count for `copilot`, USD usage
@@ -90,6 +97,22 @@ python3 "$HOME/.gemini/skills/external-ai-router/scripts/dispatch_ai.py" \
   --lane repo-audit \
   --repo-dir <path/to/public-repo> \
   --prompt "Cross-check <spec> against docs/guardrails.md and decisions. Do not modify files."
+
+# Strict third-lab external review via Grok (hard-stop if Grok fails; optional --repo-dir or --file)
+python3 "$HOME/.gemini/skills/external-ai-router/scripts/dispatch_ai.py" \
+  --lane external-review \
+  --repo-dir <path/to/public-repo> \
+  --prompt "Perform a cold defensive defect review of <target-file>. Do not modify files." \
+  --out-md <path/to/grok-review.md>
+
+# Optional explicit PAYG Grok fallback via OpenRouter (x-ai/* only; requires OPENROUTER_API_KEY in shell)
+python3 "$HOME/.gemini/skills/external-ai-router/scripts/dispatch_ai.py" \
+  --lane external-review \
+  --allow-payg \
+  --payg-provider openrouter \
+  --repo-dir <path/to/public-repo> \
+  --prompt "Perform a cold defensive defect review of <target-file>. Do not modify files." \
+  --out-md <path/to/grok-review.md>
 
 # 2-round multi-lab panel deliberation (no --backend / --model overrides)
 python3 "$HOME/.gemini/skills/external-ai-router/scripts/dispatch_ai.py" \
@@ -173,7 +196,8 @@ To customize lane failover order, panel slots, or `--repo-dir` blocked path segm
 - `blocked_path_parts` merges additively (case-insensitive) with `DEFAULT_BLOCKED_PATH_PARTS` and
   `EXTERNAL_AI_ROUTER_BLOCKED_PARTS`.
 - Every `opencode` model in an override is validated against `OPENCODE_ALLOWED_PROVIDERS`
-  (`allow_payg=False`), and malformed JSON, unknown keys/lanes/slots/backends, or empty chains
+  (`allow_payg=False`), `lane_chains.external-review` rejects any non-`grok` backend (strict
+  third-lab isolation), and malformed JSON, unknown keys/lanes/slots/backends, or empty chains
   fail closed with exit code `2`.
 - When `--backend <b>` is passed without `--model`, `dispatch_ai.py` selects the first matching
   `(backend, model)` entry in the effective (possibly overridden) lane chain, falling back to

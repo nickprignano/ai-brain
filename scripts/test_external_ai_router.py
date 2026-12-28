@@ -275,6 +275,203 @@ class ExternalAiRouterTests(IsolatedRouterEnvTestCase):
     def test_grok_promoted_in_repo_audit_only(self) -> None:
         self.assertIn(("grok", "grok-4.7"), dispatch_ai.LANE_CHAINS["repo-audit"])
         self.assertNotIn(("grok", "grok-4.7"), dispatch_ai.LANE_CHAINS["red-team"])
+        self.assertEqual(dispatch_ai.LANE_CHAINS["external-review"], [("grok", "grok-4.7")])
+        self.assertEqual(
+            dispatch_ai.PAYG_OVERFLOW_CHAINS["external-review"],
+            [("opencode", "openrouter/x-ai/grok-4.7")],
+        )
+
+    def test_external_review_strict_xai_isolation_and_hard_stop(self) -> None:
+        calls: list[tuple[str, str]] = []
+
+        def failing_attempt(**kwargs: object) -> dict[str, object]:
+            calls.append((str(kwargs["backend"]), str(kwargs["model"])))
+            return {
+                "backend": kwargs["backend"],
+                "model": kwargs["model"],
+                "status": "timeout",
+                "elapsed_s": 1.0,
+                "tool_calls": 0,
+                "cost_usd": 0.0,
+                "error": "Timed out",
+                "text": "",
+            }
+
+        with mock.patch.object(dispatch_ai, "run_attempt", side_effect=failing_attempt):
+            res_default = dispatch_ai.dispatch_lane(
+                lane="external-review",
+                prompt_text="cold review",
+                allow_payg=False,
+            )
+        self.assertEqual(res_default["status"], "error")
+        self.assertEqual(calls, [("grok", "grok-4.7")])
+
+        calls.clear()
+        with mock.patch.object(dispatch_ai, "run_attempt", side_effect=failing_attempt):
+            res_payg = dispatch_ai.dispatch_lane(
+                lane="external-review",
+                prompt_text="cold review",
+                allow_payg=True,
+                payg_provider="auto",
+            )
+        self.assertEqual(res_payg["status"], "error")
+        self.assertEqual(
+            calls,
+            [("grok", "grok-4.7"), ("opencode", "openrouter/x-ai/grok-4.7")],
+        )
+
+        for provider in ("google", "bedrock"):
+            calls.clear()
+            with mock.patch.object(dispatch_ai, "run_attempt", side_effect=failing_attempt):
+                res_filtered = dispatch_ai.dispatch_lane(
+                    lane="external-review",
+                    prompt_text="cold review",
+                    allow_payg=True,
+                    payg_provider=provider,
+                )
+            self.assertEqual(res_filtered["status"], "error")
+            self.assertEqual(calls, [("grok", "grok-4.7")])
+
+        for bad_kwargs in (
+            {"backend": "copilot", "model": "gpt-6.3-astra", "allow_payg": False},
+            {"backend": "claude", "model": "sonnet", "allow_payg": False},
+            {"backend": "opencode", "model": "opencode-go/gpt-6-luna", "allow_payg": False},
+            {"backend": "opencode", "model": "openrouter/openai/gpt-6.3-astra", "allow_payg": True},
+            {"backend": "opencode", "model": "openrouter/x-ai/grok-4.7", "allow_payg": False},
+        ):
+            with self.assertRaises(ValueError):
+                dispatch_ai.dispatch_lane(
+                    lane="external-review",
+                    prompt_text="cold review",
+                    **bad_kwargs,
+                )
+
+    def test_external_review_override_rejects_non_grok(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            cfg = Path(td) / "external-ai-router.json"
+            cfg.write_text(
+                json.dumps({"lane_chains": {"external-review": [["copilot", "gpt-6.3-astra"]]}}),
+                encoding="utf-8",
+            )
+            with self.assertRaises(ValueError):
+                dispatch_ai.load_router_overrides(cfg)
+
+    def test_external_review_repo_dir_optional_and_containment(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            blocked_dir = Path(td) / "personal" / "repo"
+            blocked_dir.mkdir(parents=True)
+            stderr_buf = io.StringIO()
+            with (
+                mock.patch.object(
+                    sys,
+                    "argv",
+                    [
+                        "dispatch_ai.py",
+                        "--lane",
+                        "external-review",
+                        "--repo-dir",
+                        str(blocked_dir),
+                        "--prompt",
+                        "review",
+                    ],
+                ),
+                redirect_stderr(stderr_buf),
+            ):
+                rc = dispatch_ai.main()
+            self.assertEqual(rc, 2)
+            self.assertIn("private-vault", stderr_buf.getvalue())
+
+            marker_dir = Path(td) / "marked"
+            marker_dir.mkdir()
+            (marker_dir / "leak_words.txt").write_text("placeholder\n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                dispatch_ai.validate_repo_dir(str(marker_dir))
+
+            observed: list[tuple[list[str], dict[str, str], str, bool]] = []
+
+            def fake_run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+                cwd = Path(str(kwargs["cwd"]))
+                env = kwargs["env"]
+                assert isinstance(env, dict)
+                prompt_path = Path(cmd[cmd.index("--prompt-file") + 1])
+                prompt_body = prompt_path.read_text(encoding="utf-8")
+                observed.append((cmd, env, prompt_body, (cwd / "draft.md").is_file()))
+                return subprocess.CompletedProcess(
+                    args=cmd,
+                    returncode=0,
+                    stdout=json.dumps({"text": "OK", "stopReason": "end_turn", "total_cost_usd": 0.01}),
+                    stderr="",
+                )
+
+            draft = Path(td) / "draft.md"
+            draft.write_text("# Draft\n", encoding="utf-8")
+            with (
+                mock.patch.object(dispatch_ai, "resolve_grok_cmd", return_value=["grok"]),
+                mock.patch.object(dispatch_ai.subprocess, "run", side_effect=fake_run),
+            ):
+                res_staged = dispatch_ai.run_attempt(
+                    "grok", "grok-4.7", "external-review", "review", [draft], None, 240
+                )
+            self.assertEqual(res_staged["status"], "ok")
+            cmd0, env0, prompt0, staged_exists = observed[0]
+            self.assertTrue(staged_exists)
+            self.assertIn("./draft.md", prompt0)
+            self.assertEqual(cmd0[cmd0.index("--reasoning-effort") + 1], "low")
+            self.assertEqual(cmd0[cmd0.index("--max-turns") + 1], "8")
+            self.assertIn("--disable-web-search", cmd0)
+            self.assertEqual(cmd0[cmd0.index("--tools") + 1], "read_file,grep,list_dir")
+            for denied in ("Bash", "Edit", "Write", "WebFetch", "WebSearch", "Task", "MCPTool(*)"):
+                self.assertIn(denied, cmd0)
+            for var in dispatch_ai.GROK_DISABLE_COMPAT_ENV_VARS:
+                self.assertEqual(env0.get(var), "false")
+
+            pub_repo = Path(td) / "public-repo"
+            pub_repo.mkdir()
+            with (
+                mock.patch.object(dispatch_ai, "resolve_grok_cmd", return_value=["grok"]),
+                mock.patch.object(dispatch_ai.subprocess, "run", side_effect=fake_run),
+            ):
+                res_repo = dispatch_ai.run_attempt(
+                    "grok", "grok-4.7", "external-review", "review", [], pub_repo, 240
+                )
+            self.assertEqual(res_repo["status"], "ok")
+            self.assertFalse((pub_repo / ".grok").exists())
+
+            captured_timeouts: list[int] = []
+
+            def capture_dispatch(**kwargs: object) -> dict[str, object]:
+                captured_timeouts.append(int(kwargs["timeout"]))
+                return {
+                    "status": "ok",
+                    "lane": kwargs["lane"],
+                    "allow_payg": False,
+                    "payg_provider": None,
+                    "backend_used": "grok",
+                    "model_used": "grok-4.7",
+                    "elapsed_s": 0.1,
+                    "tool_calls": 0,
+                    "cost_or_prem": 0.0,
+                    "attempts": [],
+                    "text": "OK",
+                }
+
+            with (
+                mock.patch.object(dispatch_ai, "dispatch_lane", side_effect=capture_dispatch),
+                mock.patch.object(
+                    sys, "argv", ["dispatch_ai.py", "--lane", "external-review", "--prompt", "hi"]
+                ),
+                redirect_stdout(io.StringIO()),
+            ):
+                self.assertEqual(dispatch_ai.main(), 0)
+            with (
+                mock.patch.object(dispatch_ai, "dispatch_lane", side_effect=capture_dispatch),
+                mock.patch.object(
+                    sys, "argv", ["dispatch_ai.py", "--lane", "red-team", "--prompt", "hi"]
+                ),
+                redirect_stdout(io.StringIO()),
+            ):
+                self.assertEqual(dispatch_ai.main(), 0)
+            self.assertEqual(captured_timeouts, [240, 150])
 
     def test_panel_premise_and_dissent_prompt(self) -> None:
         rx_prompt = dispatch_ai.build_reaction_prompt(
