@@ -76,6 +76,81 @@ class LeakCheckTests(unittest.TestCase):
             findings = leak_check.scan_paths(root, compiled)
             self.assertEqual(findings, [("note.md", 1, "matches local denyword")])
 
+    def test_outbound_prefixes_parsed(self) -> None:
+        default_terms = leak_check.parse_terms(
+            [
+                "PlainTerm",
+                "substr:plain-sub",
+                "outbound:PrivateRepo",
+                "outbound-substr:internal-suffix",
+            ]
+        )
+        self.assertEqual(default_terms, ["PlainTerm", "substr:plain-sub"])
+        terms = leak_check.parse_terms(
+            [
+                "outbound:PrivateRepo",
+                "outbound:privaterepo",
+                "outbound-substr:internal-suffix",
+                "outbound:<placeholder>",
+            ],
+            include_outbound=True,
+        )
+        self.assertEqual(terms, ["PrivateRepo", "substr:internal-suffix"])
+        compiled = leak_check.compile_terms(terms)
+        self.assertEqual(
+            leak_check.scan_text("myprivatereponame", compiled, check_home=False, check_net=False, check_secrets=False),
+            [],
+        )
+        self.assertEqual(
+            leak_check.scan_text("ref PrivateRepo here", compiled, check_home=False, check_net=False, check_secrets=False),
+            [(1, "matches local denyword")],
+        )
+        self.assertEqual(
+            leak_check.scan_text("pkg_internal-suffix_v1", compiled, check_home=False, check_net=False, check_secrets=False),
+            [(1, "matches local denyword")],
+        )
+
+    def test_secret_tokens_and_uuids(self) -> None:
+        fake_key = "sk-" + "a" * 20
+        real_uuid = "-".join(("1" * 8, "2" * 4, "3" * 4, "4" * 4, "5" * 12))
+        allowed_uuid = "550e8400-e29b-41d4-a716-446655440000"
+        self.assertTrue(leak_check.find_secret_tokens(f"token={fake_key}"))
+        self.assertEqual(leak_check.find_uuids(f"id={allowed_uuid}"), [])
+        self.assertEqual(leak_check.find_uuids(f"id={real_uuid}"), [real_uuid])
+        hits = leak_check.scan_text(f"{fake_key}\n{real_uuid}\n{allowed_uuid}\n", [], check_home=False, check_net=False)
+        self.assertEqual(len(hits), 2)
+        self.assertEqual(hits[0][0], 1)
+        self.assertEqual(hits[1][0], 2)
+
+    def test_stdin_cli(self) -> None:
+        import io
+        from contextlib import redirect_stdout
+
+        with tempfile.TemporaryDirectory() as td:
+            words_file = Path(td) / "words.txt"
+            words_file.write_text("HardSecret\noutbound:SecretProj\n", encoding="utf-8")
+            orig_stdin = sys.stdin
+            try:
+                sys.stdin = io.StringIO("clean diff text\n")
+                with redirect_stdout(io.StringIO()):
+                    self.assertEqual(leak_check.main(["--words", str(words_file), "--require-words", "--stdin"]), 0)
+                sys.stdin = io.StringIO("mentions SecretProj\n")
+                with redirect_stdout(io.StringIO()):
+                    self.assertEqual(leak_check.main(["--words", str(words_file), "--require-words", "--stdin"]), 0)
+                sys.stdin = io.StringIO("mentions HardSecret\n")
+                with redirect_stdout(io.StringIO()):
+                    self.assertEqual(leak_check.main(["--words", str(words_file), "--require-words", "--stdin"]), 1)
+                sys.stdin = io.StringIO("mentions SecretProj\n")
+                with redirect_stdout(io.StringIO()):
+                    self.assertEqual(
+                        leak_check.main(
+                            ["--words", str(words_file), "--require-words", "--include-outbound", "--stdin"]
+                        ),
+                        1,
+                    )
+            finally:
+                sys.stdin = orig_stdin
+
 
 if __name__ == "__main__":
     unittest.main()

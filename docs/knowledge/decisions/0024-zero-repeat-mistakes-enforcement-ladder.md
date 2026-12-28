@@ -46,7 +46,7 @@ private details?
   instructions and `AGENTS.md`, relying on model recall and occasional one-off hook scripts.
 - **Adopt the 4-component, 6-tier enforcement ladder (architecture first)** — specify and validate
   a consolidated enforcement ladder spanning `PreToolUse`, `PostToolUse`, CI checks, `SessionStart`
-  / `PreInvocation`, `Stop`, `lessons-learned` graduation triage, and an offline `transcript.jsonl`
+  / `PreInvocation`, `Stop`, `archive-thread` graduation triage, and an offline `transcript.jsonl`
   friction miner before building production hook code.
 - **Rely solely on Tier 3 CI checks** — catch mistakes only on pull requests after wasted agent
   turns and local failures have already occurred.
@@ -123,7 +123,8 @@ spikes pass and this decision is accepted by the maintainer.
      `verification_commands.json` run did not pass (`status == "DONE"`, explicit `exit_code == 0`,
      and `"Command failed to run:" not in content`) in the bounded `512 KB`–`2 MB` tail scan.
 
-3. **Graduation Triage in `lessons-learned` (Tier 6 -> Tiers 1–5):**
+3. **Graduation Triage in `archive-thread` (Tier 6 -> Tiers 1–5):**
+   - *(Note: previously named `lessons-learned` at the time of [RED-TEAM.md](../../zero-repeat-mistakes/RED-TEAM.md); folded into `archive-thread` while keeping the same Tier 6 contract.)*
    - Support both lightweight mid-thread candidate capture and full end-of-thread closeout triage,
      assigning each durable takeaway to the highest viable deterministic tier.
    - Allow pruning multi-line global-rule prose **only after** the target Tier 1–4 rule/hook is
@@ -180,7 +181,7 @@ spikes), `RT-16` (shared `.agents/hooks.json` cross-OS `PATH`-resolved runner/sh
 
 ## Confirmation and Validation Spikes Before Implementation
 
-Before writing production hooks or modifying `hooks.json` / `lessons-learned`, execute read-only
+Before writing production hooks or modifying `hooks.json` / `archive-thread`, execute read-only
 diagnostic spikes against Antigravity across IDE and CLI surfaces to settle every flagged
 unverified assumption:
 

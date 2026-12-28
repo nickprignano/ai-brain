@@ -729,7 +729,7 @@ lesson to the highest deterministic tier that prevents recurrence cheaply:
   `not payload.get("continuationActive")`, `payload.get("executionNum", 0) == 0`, `fullyIdle`) when
   completed (`status == "DONE"`) code/config edits lack a subsequent anchored verification run in
   `transcript.jsonl`; kept disabled globally until subagent exclusion is verified by spike.
-- **Tier 6 (`lessons-learned` & friction miner):** Promotes repeated friction mined from
+- **Tier 6 (`archive-thread` & friction miner):** Promotes repeated friction mined from
   `transcript.jsonl` (allowlist-first `--json` export, expanded path/secret scrubbing, no free-text
   prompt/regex dumps) up Tiers 1–5 and prunes global-rule prose only after a canary-deny/canary-fire
   liveness test proves the enforcing hook is active.
