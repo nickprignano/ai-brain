@@ -1,7 +1,7 @@
 # GitHub PR Review Helper (`review_pr.py`): Specification
 
-**Status:** Phase 1 implemented (read-only local preview); Phase 2 (structured diff-hunk anchoring & GitHub posting) draft spec.  
-**Related:** [ADR 0025 (proposed)](../knowledge/decisions/0025-github-pr-review-router.md) | [external-ai-router Skill](../../skills/external-ai-router/SKILL.md) | [Decision 0017](../knowledge/decisions/0017-outside-review-for-high-stakes-work.md) | [Guardrails](../guardrails.md)
+**Status:** Phase 1 & Phase 2 implemented (read-only preview default; HITL-confirmed `COMMENT`-only posting and `--post-from` enabled; `--max-bundle-bytes` remains `48000` pending standalone `copilot` CLI `100 KB` benchmark).
+**Related:** [ADR 0025 (accepted)](../knowledge/decisions/0025-github-pr-review-router.md) | [external-ai-router Skill](../../skills/external-ai-router/SKILL.md) | [Decision 0017](../knowledge/decisions/0017-outside-review-for-high-stakes-work.md) | [Guardrails](../guardrails.md)
 
 ---
 
@@ -24,7 +24,7 @@ non-PAYG, cross-family reviews on **public** GitHub pull requests:
    immediately after the diff fetch to eliminate mixed-commit TOCTOU races.
 3. Strip invisible Unicode (`Cf`, `Cc`, `Co`, Tags `U+E0000–U+E007F`) **first**, build the file
    manifest directly from diff headers (avoiding the 100-entry `gh pr view --json files` cap),
-   filter noise, enforce a deterministic total bundle byte cap (`48000` B default in Phase 1), scan
+   filter noise, enforce a deterministic total bundle byte cap (`48000` B default), scan
    post-strip text with anchored secret/denyword/heuristic checks, and wrap all untrusted PR content
    (including the manifest) inside randomized per-run boundary tags in an ephemeral directory
    outside any git repository.
@@ -37,7 +37,7 @@ non-PAYG, cross-family reviews on **public** GitHub pull requests:
 5. Aggregate attempt meters across **all** `attempts[]` separated by billing unit, sanitize every
    output field and target with a CommonMark-aware sanitizer (force-closing open fences/spans),
    re-run the secret/denyword scan on rendered Zone B output (saving a redacted quarantine copy on
-   post-spend scan hit), and emit sanitized **prose** preview locally in Phase 1 (`--post none`).
+   post-spend scan hit), and emit sanitized prose/structured preview locally by default (`--post none`).
 6. In Phase 2, add annotated diff line numbers, fenced-JSON structured extraction with stateful
    unified diff-hunk validation, `--post-from <out-json>` (same artifact previewed and posted),
    full-body + inline-comment HITL confirmation, manual `?page=N` pagination, stable per-user
@@ -65,11 +65,15 @@ non-PAYG, cross-family reviews on **public** GitHub pull requests:
 ### Phase 1 vs Phase 2 Output Boundary
 
 - **Phase 1 (implemented):** Emits sanitized advisory **prose**, partial-coverage banner,
-  provenance footer, and unit-safe attempt meters (`--post none` only; `--post comment`/`review`
-  exits `2`). Zero GitHub write paths exist in Phase 1.
-- **Phase 2 (draft spec, after Spike 1):** Adds line-number-annotated diffs, fenced-JSON extraction,
-  stateful diff-hunk validation/anchoring, `--post-from <out-json>`, full-body HITL confirmation,
-  and `--post comment` / `--post review` (`COMMENT`-only).
+  provenance footer, and unit-safe attempt meters (`--post none`).
+- **Phase 2 (implemented):** Adds line-number-annotated diffs (`[R<n>]`/`[L<n>]`/`[L<old>|R<new>]`),
+  fenced-JSON extraction with clean prose fallback, stateful diff-hunk validation/anchoring
+  (excluding renamed-file `LEFT` anchors and downgrading overflow/out-of-hunk items to the body),
+  `schema_version: 2` reports with canonical `content_sha256`, `--post-from <out-json>`,
+  `--allow-fork-post`, `--yes` (requiring `--post-from`), full-body + inline-comment HITL
+  confirmation, manual `?page=N` pagination, stable per-user `O_EXCL` lockfile, `65,536`-char body
+  cap (re-sanitized after trimming), `PATCH` TOCTOU re-fetch, and `--post comment` / `--post review`
+  (`COMMENT`-only).
 
 ---
 
@@ -311,7 +315,7 @@ python3 skills/external-ai-router/scripts/review_pr.py <pr> [options]
 - Numeric bounds: `--timeout > 0`, `--max-bundle-bytes > fixed_caps + overhead` (exit `2` if
   remaining diff budget `<= 0`)
 
-### Phase 1 Arguments & Defaults
+### CLI Arguments & Defaults
 
 | Argument | Default | Description |
 |---|---|---|
@@ -326,12 +330,15 @@ python3 skills/external-ai-router/scripts/review_pr.py <pr> [options]
 | `--allow-output-heuristic-rules <csv>` | `""` | Zone B output-only override: subset of `home_path,email,ipv4,ipv6,uuid` |
 | `--include-lockfiles` | `false` | Include lockfiles normally excluded (binary patches stay header-only) |
 | `--path <glob>` | repeatable | Restrict included diff files to matching repo-relative POSIX glob(s) |
-| `--max-bundle-bytes <n>` | `48000` | Total assembled bundle byte cap in Phase 1 |
+| `--max-bundle-bytes <n>` | `48000` | Total assembled bundle byte cap (default `48000` pending `100 KB` benchmark) |
 | `--truncate` | `false` | Drop largest whole-file diffs first until within budget (sets `partial_coverage`) |
 | `--allow-closed` | `false` | Allow `--post none` preview on `CLOSED`/`MERGED` PRs |
-| `--post {none,comment,review}` | `none` | Phase 1 supports `none` only (`comment`/`review` exit `2` until Phase 2) |
+| `--allow-fork-post` | `false` | Explicit opt-in to post reviews/comments on cross-repository (fork) PRs |
+| `--post {none,comment,review}` | `none` | `none` (local preview), `comment` (idempotent issue comment), or `review` (`COMMENT`-only) |
+| `--post-from <path>` | `None` | Post a previously previewed `schema_version: 2` `--out-json` report without re-running inference |
+| `--yes` | `false` | Skip interactive `[y/N]` prompt (requires `--post-from` and `--post != none`) |
 | `--out-md <path>` | `None` | Write sanitized Markdown review output |
-| `--out-json <path>` | `None` | Write sanitized, scanned structured JSON report |
+| `--out-json <path>` | `None` | Write sanitized, scanned structured JSON report (`schema_version: 2`, `content_sha256`) |
 
 ### Exit Codes
 
@@ -339,7 +346,7 @@ python3 skills/external-ai-router/scripts/review_pr.py <pr> [options]
 |---|---|
 | `0` | Success |
 | `1` | Runtime error (`gh` failure, `dispatch_ai.py` non-zero without scan/tool violation, outer timeout) |
-| `2` | CLI/config validation error (bad slug/URL/`--model`/`--path`/bounds, missing denywords without `--no-denywords`, Phase 2 flag in Phase 1, temp dir inside git repo) |
+| `2` | CLI/config validation error (bad slug/URL/`--model`/`--path`/bounds, missing denywords without `--no-denywords`, invalid `--post-from`/`--yes`/non-TTY combination, temp dir inside git repo) |
 | `3` | Security/privacy refusal (non-public repo, `nameWithOwner` mismatch, `CLOSED`/`MERGED`/`locked`, secret/denyword/heuristic hit, `tool_calls != 0`, stale `headRefOid`, visibility flip) — **takes precedence over `1`** |
 | `4` | Assembled bundle exceeds `--max-bundle-bytes` without `--truncate`, empty/0-file diff, or `HTTP 406` diff limit |
 
@@ -379,28 +386,29 @@ from stdout JSON (never trust top-level `cost_or_prem`). Aggregate across **all*
 | `subscription_list_usd` | Sum of `cost_usd` where `backend in {"claude", "grok"}` |
 | `unmetered_attempts` | Count of attempts with `status in {"timeout", "error", "unavailable"}` or missing usage data (NOT merely `cost_usd == 0.0` on a healthy subscription run) |
 
-### Phase 2 Design Additions (Not Yet Implemented)
+### Phase 2 Implementation Details
 
 - **Same-artifact preview-then-post (`--post-from <out-json>`):**
-  - Verifies SHA-256 content hash recorded in `<out-json>`, re-validates `headRefOid` + `PUBLIC`
-    visibility, and posts **without** re-running inference.
+  - Verifies canonical SHA-256 content hash (`content_sha256`) recorded in `schema_version: 2`
+    `<out-json>`, re-scans all text fields, re-validates `headRefOid` + `PUBLIC` visibility, and
+    posts **without** re-running inference.
   - `--yes` requires `--post-from`. Interactive `[y/N]` prompt prints the **full rendered body and
     every inline comment** before asking `Post to GitHub? [y/N]`.
-- **Annotated diff line numbers:** Annotate each diff line shown to the model with its `LEFT` or
-  `RIGHT` line number inside the untrusted block so line-number extraction is reliable.
-- **Stateful unified diff hunk parser:** Track `old_remaining`/`new_remaining` counters so hunk-body
-  YAML `---`, `++i`, `-- a/...`, and embedded `@@ ` cannot spoof headers; downgrade renamed-file
-  `LEFT` anchors until Spike 1 verifies `POST /pulls/{num}/reviews` behavior.
-- **Manual `?page=N` pagination:** Fetch `issues/<num>/comments?per_page=100&page=N` and
-  `pulls/<num>/reviews?per_page=100&page=N` manually up to 10 pages (avoiding `gh api --paginate
-  --slurp`, which fetches all pages before capping), checking `gh --version` at startup.
-- **Stable per-user lockfile:** Store lockfiles in the user-private state dir (NOT inside the
-  per-run `TemporaryDirectory`) using `O_EXCL` with PID + `900s` mtime TTL and stale-lock reclaim.
+- **Annotated diff line numbers:** Annotates each diff line shown to the model with `[R<n>]`,
+  `[L<n>]`, or `[L<old>|R<new>]` inside the untrusted block so line-number extraction is reliable.
+- **Stateful unified diff hunk parser:** Tracks `old_remaining`/`new_remaining` and line counters so
+  hunk-body YAML `---`, `++i`, `-- a/...`, and embedded `@@ ` cannot spoof headers; excludes
+  renamed-file `LEFT` anchors so they downgrade cleanly to the review body.
+- **Manual `?page=N` pagination:** Fetches `issues/<num>/comments?per_page=100&page=N` and
+  `pulls/<num>/reviews?per_page=100&page=N` manually up to 10 pages (never `--paginate --slurp`),
+  checking `gh --version` (`>= 2.20.0`) before posting.
+- **Stable per-user lockfile:** Stored in the user-private state dir using `O_EXCL` with PID +
+  `900s` mtime TTL and stale-lock reclaim (Windows `OpenProcess` + POSIX `os.kill(pid, 0)`).
 - **Pin `headRefOid` (not moving `baseRefOid`):** Avoids spurious stale exits when unrelated PRs
   merge to `main`.
-- **65,536-char GitHub body cap:** Trim summary/unanchored body first, **re-run sanitization**, then
-  force-close open fences/spans and append provenance footer + scoped idempotency marker.
-- **`PATCH` TOCTOU:** Re-fetch the target comment by validated integer `comment_id` and confirm
+- **65,536-char GitHub body cap:** Trims body content first, **re-runs sanitization** (force-closing
+  open fences/spans), then appends provenance footer + scoped final-line idempotency marker.
+- **`PATCH` TOCTOU:** Re-fetches the target comment by validated integer `comment_id` and confirms
   `user.login.lower() == auth_login.lower()` and the final-line marker immediately before `PATCH`.
 
 ---
@@ -424,23 +432,25 @@ from stdout JSON (never trust top-level `cost_or_prem`). Aggregate across **all*
 
 ---
 
-## 6. Validation Spike 1 (Before Raising Cap or Building Phase 2)
+## 6. Validation Spike 1 Results & Remaining Gate
 
-1. **Tool-less `--prompt-file` inline stdin at `48 KB` and `100 KB` (Windows + POSIX):** `N = 5`
-   public PR diffs per size across `copilot` and `claude --tools ""`; require `>= 4/5` parse rate
-   and `p95 <= 120s` to raise default `--max-bundle-bytes` from `48000` to `100000`.
-2. **CLI version / flag smoke test:** Verify pinned versions of `claude`, `copilot`, `opencode`,
-   and `grok` honor tool-less flags (`tool_calls == 0`).
-3. **GitHub REST `HTTP 406` diff limit & renamed-file `LEFT` anchors:** Verify failure payload and
-   evaluate paginated `pulls/<num>/files` fallback.
-4. **Stale `commit_id` `422` & self-authored `COMMENT` review behavior.**
+### Completed Read-Only Probes (2026-12-25, `48000` B cap, real public PR diff, `--post none`)
+
+- **`claude/sonnet`:** `exit 0`, `15.74s`, `tool_calls == 0`, `$0.0940` list-price equiv., `schema_version: 2`, `5/5` structured findings anchored to valid diff-hunk coordinates (`0` downgraded).
+- **`opencode/github-copilot/gpt-6.3-astra`:** `exit 0`, `16.42s`, `tool_calls == 0`, `1` Copilot premium request, `schema_version: 2`, `4/4` structured findings anchored to valid diff-hunk coordinates (`0` downgraded).
+- **`gh` REST contracts verified:** `gh pr view --json` lacks `locked` (fixed via `gh api repos/<owner>/<repo>/pulls/<num>`); paginated `issues/<num>/comments?per_page=100&page=1`, `pulls/<num>/reviews?per_page=100&page=1`, and `gh api user` verified cleanly.
+
+### Remaining Before Raising Default Cap (`48000` -> `100000` B)
+
+1. **`N = 5` public PR diffs at `100 KB` (Windows + POSIX)** across standalone `copilot` CLI and `claude --tools ""` (require `>= 4/5` parse rate and `p95 <= 120s`).
+2. **Renamed-file `LEFT` anchors & stale `commit_id` `422` payload** (renamed-file `LEFT` anchors remain downgraded to the review body defensively until verified live).
 
 ---
 
 ## 7. Offline Verification & Test Plan
 
 `scripts/test_review_pr.py` (Python stdlib `unittest`, zero live network/`gh`/AI calls) covers:
-1. Input/slug/`--model`/`--path`/numeric-bound validation & Phase 2 flag rejection.
+1. Input/slug/`--model`/`--path`/numeric-bound validation & posting-flag guard checks (`--post-from`, `--yes`, non-TTY).
 2. Visibility fail-closed gate, `nameWithOwner` mismatch, `CLOSED`/`MERGED`/`locked` + `--allow-closed`,
    and TOCTOU `headRefOid` / visibility flips.
 3. Env allowlist (dropping proxies, `NODE_OPTIONS`, `CLAUDE_CODE_USE_FOUNDRY`,

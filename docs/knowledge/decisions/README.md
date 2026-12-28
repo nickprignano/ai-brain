@@ -31,4 +31,4 @@ A reversed decision gets a new record, and the old one is marked *Superseded by 
 | [0022](0022-unlink-sibling-repos.md) | Unlink sibling repositories from ai-brain | Proposed |
 | [0023](0023-retire-custom-kb-framework.md) | Retire the custom KB framework in favor of plain Markdown and OSS tools | Accepted |
 | [0024](0024-zero-repeat-mistakes-enforcement-ladder.md) | Enforce operational lessons on a 6-tier Antigravity enforcement ladder | Proposed |
-| [0025](0025-github-pr-review-router.md) | Local non-PAYG GitHub PR review helper over external-ai-router | Proposed |
+| [0025](0025-github-pr-review-router.md) | Local non-PAYG GitHub PR review helper over external-ai-router | Accepted |

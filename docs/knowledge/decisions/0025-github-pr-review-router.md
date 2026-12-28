@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-25
 decision-makers: [maintainer]
 ---
@@ -84,7 +84,12 @@ edits to `dispatch_ai.py` in Phase 1 and Phase 2.
 - Specification: [docs/github-pr-review-router/SPEC.md](../../github-pr-review-router/SPEC.md)
 - Underlying router: [skills/external-ai-router/SKILL.md](../../../skills/external-ai-router/SKILL.md)
 - Revisit triggers: (1) `dispatch_ai.py` hardens `clean_env()` per attempt and adds randomized
-  boundary tags to `build_reaction_prompt()`; (2) Spike 1 completes `100 KB` inline-stdin
-  reliability testing; or (3) a zero-retention backend is approved for private repositories.
+  boundary tags to `build_reaction_prompt()`; (2) `100 KB` cross-backend inline-stdin benchmarking
+  completes with standalone `copilot` CLI; or (3) a zero-retention backend is approved for private
+  repositories.
+- Phase 2 & Spike 1 read-only probes (2026-12-25, `48000` B cap, `--post none`): `claude/sonnet`
+  (`15.74s`, `tool_calls == 0`, `5/5` anchored findings) and `opencode/github-copilot/gpt-6.3-astra`
+  (`16.42s`, `tool_calls == 0`, `4/4` anchored findings) both returned valid `schema_version: 2`
+  JSON with `content_sha256`; default cap stays `48000` B pending `100 KB` benchmarking.
 - Outside review 2026-12-25 (claude/sonnet): 24 points (0 CRITICAL, 6 HIGH, 11 MEDIUM, 7 LOW), 22
   taken (M1 & M10 refuted/narrowed against `dispatch_ai.py`).
