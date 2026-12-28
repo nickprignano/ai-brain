@@ -1,8 +1,9 @@
-"""Check repository files for local denywords, local home paths, emails, and public IPv4s.
+"""Check repository files for local denywords, home paths, emails, public IPv4s, secrets, and UUIDs.
 Standard library only (Python 3.11+).
 
     python3 scripts/leak_check.py
-    python3 scripts/leak_check.py --words leak_words.txt --staged
+    python3 scripts/leak_check.py --words leak_words.txt --require-words --staged
+    git diff --cached | python3 scripts/leak_check.py --words leak_words.txt --require-words --stdin
     python3 scripts/leak_check.py path/to/file.md
 """
 
@@ -47,16 +48,48 @@ DOC_NETS = (
     ipaddress.ip_network("203.0.113.0/24"),
 )
 
+SECRET_TOKEN = re.compile(
+    r"\b(sk-[\w-]{16,}|ghp_\w{20,}|github_pat_\w{20,}|xai-\w{16,}|AKIA[0-9A-Z]{16})"
+)
+UUID_RE = re.compile(
+    r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b",
+    re.IGNORECASE,
+)
+ALLOWED_UUIDS = {
+    "00000000-0000-0000-0000-000000000000",
+    "550e8400-e29b-41d4-a716-446655440000",
+}
 
-def parse_terms(lines: Iterable[str]) -> list[str]:
-    """Parse denyword lines, skipping blanks, comments, and <placeholders>."""
+
+def parse_terms(lines: Iterable[str], *, include_outbound: bool = False) -> list[str]:
+    """Parse denyword lines, skipping blanks, comments, and <placeholders>.
+
+    Supports optional scope/match prefixes: ``substr:``, ``outbound:`` (word
+    boundary), and ``outbound-substr:`` (substring match). ``outbound:*``
+    rules are skipped by default unless ``include_outbound=True``.
+    """
     seen: set[str] = set()
     terms: list[str] = []
     for line in lines:
         raw = line.strip()
         if not raw or raw.startswith(("#", "<")):
             continue
-        if raw.lower().startswith("substr:"):
+        low = raw.lower()
+        if low.startswith("outbound-substr:"):
+            if not include_outbound:
+                continue
+            body = raw[16:].strip()
+            if not body or body.startswith("<"):
+                continue
+            term = f"substr:{body}"
+        elif low.startswith("outbound:"):
+            if not include_outbound:
+                continue
+            body = raw[9:].strip()
+            if not body or body.startswith("<"):
+                continue
+            term = body
+        elif low.startswith("substr:"):
             body = raw[7:].strip()
             if not body or body.startswith("<"):
                 continue
@@ -70,11 +103,11 @@ def parse_terms(lines: Iterable[str]) -> list[str]:
     return terms
 
 
-def load_words(path: Path) -> list[str]:
+def load_words(path: Path, *, include_outbound: bool = False) -> list[str]:
     """Load denyword terms from a file; returns [] if the file does not exist."""
     if not path.is_file():
         return []
-    return parse_terms(path.read_text(encoding="utf-8").splitlines())
+    return parse_terms(path.read_text(encoding="utf-8").splitlines(), include_outbound=include_outbound)
 
 
 def compile_term(term: str) -> re.Pattern[str]:
@@ -119,11 +152,22 @@ def find_public_ipv4s(line: str) -> list[str]:
     return hits
 
 
+def find_secret_tokens(line: str) -> list[str]:
+    """Return True-equivalent token hits (never echoed verbatim to callers)."""
+    return ["secret-token"] if SECRET_TOKEN.search(line) else []
+
+
+def find_uuids(line: str) -> list[str]:
+    """Return non-placeholder UUIDs found in a line."""
+    return [m.group(0) for m in UUID_RE.finditer(line) if m.group(0).lower() not in ALLOWED_UUIDS]
+
+
 def scan_text(
     text: str,
     compiled: list[tuple[str, re.Pattern[str]]],
     check_home: bool = True,
     check_net: bool = True,
+    check_secrets: bool = True,
 ) -> list[tuple[int, str]]:
     """Return (line_number, message) findings for a text block without echoing denywords."""
     findings: list[tuple[int, str]] = []
@@ -135,6 +179,11 @@ def scan_text(
                 findings.append((n, "email address; use a placeholder such as user@contoso.com"))
             for ip in find_public_ipv4s(line):
                 findings.append((n, f"public IP {ip}; use a 10.x or RFC 5737 documentation address"))
+        if check_secrets:
+            if find_secret_tokens(line):
+                findings.append((n, "possible API key or token prefix; remove before committing"))
+            if find_uuids(line):
+                findings.append((n, "UUID; use a neutral placeholder such as <id>"))
         if any(rx.search(line) for _, rx in compiled):
             findings.append((n, "matches local denyword"))
     return findings
@@ -173,6 +222,7 @@ def scan_paths(
     paths: Iterable[Path] | None = None,
     check_home: bool = True,
     check_net: bool = True,
+    check_secrets: bool = True,
 ) -> list[tuple[str, int, str]]:
     """Scan text files under root (or explicit paths) and return (rel, line, msg) findings."""
     candidates = sorted(root.rglob("*")) if paths is None else list(paths)
@@ -188,7 +238,13 @@ def scan_paths(
             rel = p.resolve().relative_to(root_resolved).as_posix()
         except ValueError:
             rel = p.as_posix()
-        for line_no, msg in scan_text(text, compiled, check_home=check_home, check_net=check_net):
+        for line_no, msg in scan_text(
+            text,
+            compiled,
+            check_home=check_home,
+            check_net=check_net,
+            check_secrets=check_secrets,
+        ):
             findings.append((rel, line_no, msg))
     return findings
 
@@ -200,16 +256,23 @@ def format_finding(rel: str, line_no: int, msg: str, gha: bool) -> str:
     return f"error: {rel}:{line_no}: {msg}"
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--root", type=Path, default=ROOT, help="repository root to scan")
     ap.add_argument("--words", type=Path, help="denyword file (defaults to <root>/leak_words.txt if present)")
     ap.add_argument("--require-words", action="store_true", help="fail if the denyword file is missing")
     ap.add_argument("--staged", action="store_true", help="scan only git-staged files")
+    ap.add_argument("--stdin", action="store_true", help="scan text read from stdin (e.g., diff or PR body)")
     ap.add_argument("--no-home-paths", action="store_true", help="disable local user home-path checks")
     ap.add_argument("--no-net", action="store_true", help="disable email and public IPv4 checks")
+    ap.add_argument("--no-secrets", action="store_true", help="disable token-prefix and UUID checks")
+    ap.add_argument(
+        "--include-outbound",
+        action="store_true",
+        help="also enforce outbound:/outbound-substr: rules",
+    )
     ap.add_argument("paths", nargs="*", type=Path, help="optional specific files to scan")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
     root = args.root.resolve()
     words_path = args.words if args.words is not None else (root / "leak_words.txt")
@@ -217,22 +280,36 @@ def main() -> int:
         print(f"error: denyword file not found: {words_path}")
         return 1
 
-    compiled = compile_terms(load_words(words_path))
-    if args.paths:
-        targets: list[Path] | None = [p if p.is_absolute() else root / p for p in args.paths]
-    elif args.staged:
-        targets = staged_paths(root)
-    else:
-        targets = None
-
+    compiled = compile_terms(load_words(words_path, include_outbound=args.include_outbound))
     gha = os.environ.get("GITHUB_ACTIONS", "").lower() == "true"
-    findings = scan_paths(
-        root,
-        compiled,
-        paths=targets,
-        check_home=not args.no_home_paths,
-        check_net=not args.no_net,
-    )
+    if args.stdin:
+        text = sys.stdin.read()
+        findings = [
+            ("<stdin>", line_no, msg)
+            for line_no, msg in scan_text(
+                text,
+                compiled,
+                check_home=not args.no_home_paths,
+                check_net=not args.no_net,
+                check_secrets=not args.no_secrets,
+            )
+        ]
+    else:
+        if args.paths:
+            targets: list[Path] | None = [p if p.is_absolute() else root / p for p in args.paths]
+        elif args.staged:
+            targets = staged_paths(root)
+        else:
+            targets = None
+
+        findings = scan_paths(
+            root,
+            compiled,
+            paths=targets,
+            check_home=not args.no_home_paths,
+            check_net=not args.no_net,
+            check_secrets=not args.no_secrets,
+        )
     for rel, line_no, msg in findings:
         print(format_finding(rel, line_no, msg, gha=gha))
     if findings:

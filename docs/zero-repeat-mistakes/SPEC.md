@@ -13,7 +13,7 @@
 - Specify all four missing components of the 6-tier Antigravity enforcement ladder before writing production hook or skill code:
   1. A declarative known-antipatterns registry evaluated inside `PreToolUse`.
   2. Currently unused lifecycle hooks (`PostToolUse`, `SessionStart`, `PreInvocation`, `Stop`) wired cleanly across Windows and POSIX.
-  3. A Graduation Triage workflow inside `lessons-learned` that promotes rules up the ladder and prunes redundant prose.
+  3. A Graduation Triage workflow inside `archive-thread` that promotes rules up the ladder and prunes redundant prose.
   4. An offline, stdlib-only repeat-friction miner over `transcript.jsonl` feeding a sanitized promotion queue.
 - Ground every hook event, `stdin` field, `stdout` schema, and `transcript.jsonl` structure against verified Antigravity contracts, explicitly flagging unverified or unsupported assumptions.
 - Keep all specifications, schemas, and examples public-safe (`AGENTS.md`, `docs/guardrails.md`), using neutral placeholders (`<workspace>`, `<private-repo>`, `<gemini_home>`, `%USERPROFILE%`, `$HOME`).
@@ -36,7 +36,7 @@ Each operational lesson is routed to the highest deterministic tier that can cat
 | **3** | CI & Repo Checks | Repo-local & GitHub Actions checks | Catch issues introduced outside hooked sessions or via web/unhooked CLIs | `leak_check.py`, `gitleaks`, `unittest`, workflow & schema linters |
 | **4** | `SessionStart` & `PreInvocation` | Turn/session context injection (`systemMessage`) | Prime the model with dynamic runtime facts and task-specific gotchas before acting | Workspace stack/verify brief (`SessionStart`), debounced keyword/tag gotcha reminders (`PreInvocation` at `invocationNum == 0`) |
 | **5** | `Stop` | Turn-completion done-gate (`continue` / `allow`) | Prevent "done" claims when modified repos skipped their proving check | Correlating turn file edits against repo verification runs in `transcript.jsonl` |
-| **6** | `AGENTS.md` / `lessons-learned` / Friction Miner | Human/agent prose, triage workflow, & offline miner | Capture non-mechanical invariants, graduate repeated friction up Tiers 1–5, and prune redundant prose | Compact 1-line repo invariants (`<= 200` lines), mid-thread & closeout triage, ranked `transcript.jsonl` clusters |
+| **6** | `AGENTS.md` / `archive-thread` / Friction Miner | Human/agent prose, triage workflow, & offline miner | Capture non-mechanical invariants, graduate repeated friction up Tiers 1–5, and prune redundant prose | Compact 1-line repo invariants (`<= 200` lines), mid-thread & closeout triage, ranked `transcript.jsonl` clusters |
 
 ---
 
@@ -143,7 +143,7 @@ Each rule object inside `{"version": 1, "rules": [...]}` contains:
 ```
 
 Field specifications:
-- `id` (string, required): Unique kebab-case identifier used in logs, `reason` attribution, and `lessons-learned` traceability.
+- `id` (string, required): Unique kebab-case identifier used in logs, `reason` attribution, and `archive-thread` traceability.
 - `enabled` (bool, default `true`): Per-rule kill switch allowing instant suppression of a noisy rule without deleting it.
 - `tools` (non-empty `string[]`, required): Antigravity tool names (`run_command`, `write_file`, `edit_file`, `read_file`, `call_mcp_tool`).
 - `targetFields` (non-empty `string[]`, required): Exact `toolCall.args` keys (`CommandLine`, `Path`, `Content`, `Replacement`, `Arguments`) or the logical alias **`written_text`**:
@@ -298,7 +298,7 @@ Antigravity invokes every `command` string via `cmd /c` on Windows and `sh -c` o
 
 ---
 
-## 5. Component 3: Graduation Triage Workflow in `lessons-learned`
+## 5. Component 3: Graduation Triage Workflow in `archive-thread`
 
 ### 5.1 Two Capture Cadences
 
