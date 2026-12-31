@@ -571,6 +571,23 @@ class ExternalAiRouterTests(IsolatedRouterEnvTestCase):
         self.assertNotIn("Attack it adversarially", pb)
         self.assertIn("acceptable as is", pb.lower())
 
+    def test_egm_playbooks_registered_and_wired_in_parser(self) -> None:
+        self.assertIn("paraphrase", dispatch_ai.PLAYBOOKS["comprehension-paraphrase"].lower())
+        self.assertIn("no false compromise detected", dispatch_ai.PLAYBOOKS["triz-contradiction"].lower())
+        readiness = dispatch_ai.PLAYBOOKS["readiness-check"]
+        self.assertIn("Zero-Decision", readiness)
+        for tag in ("DROP", "CALIBRATE", "RELOCATE", "KEEP"):
+            self.assertIn(tag, readiness)
+
+        parser = dispatch_ai.build_parser()
+        for name in ("comprehension-paraphrase", "triz-contradiction", "readiness-check"):
+            args = parser.parse_args(
+                ["--lane", "panel", "--playbook", name, "--prompt", "check"]
+            )
+            self.assertEqual(args.playbook, name)
+            applied = dispatch_ai.apply_playbook("prompt", name)
+            self.assertTrue(applied.startswith(f"Playbook ({name}): "))
+
     def test_run_attempt_copilot_containment(self) -> None:
         def make_proc(stdout: str) -> subprocess.CompletedProcess[str]:
             return subprocess.CompletedProcess(args=[], returncode=0, stdout=stdout, stderr="")

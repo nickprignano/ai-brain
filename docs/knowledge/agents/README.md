@@ -3,7 +3,7 @@ title: "Agents and Claude Code"
 summary: "Claude Code, cloud sessions, MCP servers, skills, sub-agents and guardrails for agents that act"
 topic: agents
 status: verified
-last_reviewed: 2026-12-24
+last_reviewed: 2026-12-30
 sources:
   - https://code.claude.com/docs/en/costs
   - https://code.claude.com/docs/en/memory
@@ -50,6 +50,7 @@ sources:
   - https://code.visualstudio.com/docs/devcontainers/containers
   - https://github.com/NVIDIA/NOCA
   - https://research.nvidia.com/ai-security/five-controls-help-keep-computer-use-agents-within-scope
+  - https://github.com/google/elephant-goldfish-model
 ---
 
 # Agents and Claude Code
@@ -591,6 +592,34 @@ company's assistant through a single file the owner pastes: [decision 0017](../d
 - **Leave out your own red team's findings,** or the second pass anchors on the first.
 - **Paste by hand before building a tool.** xAI's text API costs about two cents a review, but a
   tool means a new connector to red team, and Claude would then choose what the owner sees.
+
+### Fresh-context ("Goldfish") review rubrics vs. multi-round loops
+
+The [Elephant-Goldfish Model](https://github.com/google/elephant-goldfish-model) (Apache-2.0)
+splits spec work into a persistent authoring thread ("Elephant") and fresh-context read-only
+review subagents ("Goldfish") to counter confirmation bias. Lessons from pairing that pattern
+with cross-vendor outside reviews (checked 2026-12-30):
+
+- **Host instructions still leak into harness subagents.** Fresh subagents in some harnesses drop
+  prior conversation turns but still inherit workspace instruction files (`AGENTS.md`/`GEMINI.md`),
+  and they still share the same model family. A stateless external CLI/file review that strips
+  custom instructions and MCP servers achieves stricter fresh-context isolation plus cross-lab
+  independence.
+- **Port stateless rubrics, not multi-round loops.** Three fresh-eyes prompts transfer cleanly
+  into single-pass outside reviews with zero extra orchestration or state:
+  1. *Paraphrase-first comprehension:* require the reviewer to restate what the spec proposes and
+     how the current system works (from the document alone) before critiquing, exposing missing
+     context immediately.
+  2. *Contradiction elimination (TRIZ):* identify false either/or trade-offs, test separation
+     patterns with explicit secondary operational trade-offs, and include a `"No false compromise
+     detected"` early exit.
+  3. *Implementation readiness & claim calibration:* apply a Zero-Decision Rule (flag every
+     choice or scope boundary left to the implementer) and tag unverified claims (`DROP`,
+     `CALIBRATE`, `RELOCATE`, `KEEP`).
+- **Keep fast interviews separate from heavy brainstorm swarms.** A lightweight dependency-tree
+  Q&A with recommended defaults is faster for well-scoped changes; multi-lens brainstorm/draft
+  pipelines pay off mainly on greenfield or long-lived design docs, and uncapped multi-round
+  review loops should be avoided in favor of a single capped pass.
 
 ## A sandbox repo for other vendors' agents
 

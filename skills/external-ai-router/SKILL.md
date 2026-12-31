@@ -131,11 +131,14 @@ python3 "$HOME/.gemini/skills/external-ai-router/scripts/dispatch_ai.py" \
   3. When scope keeps growing and you need to ask what to cut.
   4. Before hard-to-undo or public changes (auth, security, migrations, spend).
   Skip it for factual lookups, syntax, routine edits, or anything a test settles.
-- **4 playbooks (`--playbook`):**
+- **7 playbooks (`--playbook`, works on `panel`, `external-review`, and `red-team`):**
   - `contested-decision` — clearest recommendation, strongest counter-argument, and reversal condition.
   - `design-review` — highest-impact structural flaws, hidden assumptions, missing failure modes, and what to cut.
   - `uncertainty-expansion` — blind spots, unstated dependencies, edge cases, and highest-leverage questions first.
   - `red-team` — defensive defect review for correctness bugs, security-control/privacy gaps, quota/cost traps, and contract mismatches (plus what is acceptable as is).
+  - `comprehension-paraphrase` — naive-reader paraphrase first (*what this proposes* + *how the existing system works*), then missing context, undefined terms, and implicit assumptions.
+  - `triz-contradiction` — core contradiction check against 10 separation/elimination patterns with Ideal Final Result (IFR) and secondary trade-offs (`"No false compromise detected"` early exit).
+  - `readiness-check` — Zero-Decision Rule (unspecified choices, scope boundaries, missing acceptance checks) plus `DROP | CALIBRATE | RELOCATE | KEEP` claim calibration.
 - **First-person operator voice:** Frame prompts as `"We are deciding..."` or `"I need to..."`
   instead of `"the user wants..."` to reduce meta-hedging.
 - **Record your own verdict first (anti-anchoring):** Write down the host agent's call and key
