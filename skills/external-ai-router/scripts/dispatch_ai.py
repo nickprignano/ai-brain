@@ -145,6 +145,28 @@ PLAYBOOKS: dict[str, str] = {
         "quota/cost traps, and contract mismatches. Cite specific evidence, rank findings "
         "by severity, and list what is acceptable as is."
     ),
+    "comprehension-paraphrase": (
+        "We want a naive-reader comprehension check before fixing details. Based solely on "
+        "the attached document, first paraphrase (1) what this proposes and (2) how the "
+        "existing system works today. Then list missing context, undefined terms, and "
+        "implicit assumptions that could mislead a reader or implementer."
+    ),
+    "triz-contradiction": (
+        "We want to eliminate false either/or trade-offs rather than settling for a weak "
+        "compromise. Identify the core engineering contradiction (improving A degrades B), "
+        "test it against separation and elimination patterns (Segmentation, Extraction, "
+        "Preliminary Action, Beforehand Cushioning, Inversion, Dynamics, Blessing in Disguise, "
+        "Intermediary, Self-Service, Cheap Dispensables), and propose concrete options with "
+        "the Ideal Final Result (IFR) and explicit Secondary Operational Trade-offs. If no "
+        "real false compromise exists, state 'No false compromise detected' and stop."
+    ),
+    "readiness-check": (
+        "We are checking implementation readiness before coding. Apply the Zero-Decision "
+        "Rule: flag every unspecified design choice, missing file/scope boundary, or "
+        "unverified acceptance check left to the implementer. Also tag unverified or "
+        "overstated claims with DROP, CALIBRATE, RELOCATE, or KEEP, and list what is "
+        "ready as is."
+    ),
 }
 
 PANEL_SLOTS: list[tuple[str, list[tuple[str, str]]]] = [
